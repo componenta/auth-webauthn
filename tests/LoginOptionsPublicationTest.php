@@ -114,6 +114,10 @@ final class LoginOptionsPublicationTest extends TestCase
         if (str_starts_with($stage, 'body-')) {
             self::assertSame('Could not write a complete authentication response.', $observed->getMessage());
             self::assertNull($observed->getPrevious());
+        } elseif ($stage === 'Set-Cookie') {
+            self::assertInstanceOf(\Componenta\Auth\Http\Exception\TransportException::class, $observed);
+            self::assertSame('Could not publish authentication cookie.', $observed->getMessage());
+            self::assertNull($observed->getPrevious());
         } else {
             self::assertSame($failure, $observed);
         }
