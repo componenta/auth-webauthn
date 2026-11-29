@@ -252,6 +252,38 @@ final class AuthenticationUserHandleTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{array<string, mixed>, bool}> */
+    public static function embeddingContexts(): iterable
+    {
+        yield 'same origin' => [['crossOrigin' => false], true];
+        yield 'cross-origin without topOrigin' => [['crossOrigin' => true], false];
+        yield 'cross-origin with allowed ceremony origin' => [['crossOrigin' => true, 'topOrigin' => 'https://example.com'], false];
+        yield 'cross-origin with another topOrigin' => [['crossOrigin' => true, 'topOrigin' => 'https://other.example'], false];
+        yield 'unexpected topOrigin' => [['crossOrigin' => false, 'topOrigin' => 'https://example.com'], false];
+        yield 'present null crossOrigin' => [['crossOrigin' => null], false];
+        yield 'present null topOrigin' => [['crossOrigin' => false, 'topOrigin' => null], false];
+    }
+
+    /** @param array<string, mixed> $context */
+    #[DataProvider('embeddingContexts')]
+    public function testSignedAssertionRequiresSameOriginContext(array $context, bool $accepted): void
+    {
+        $ceremony = $this->service->beginAuthentication($this->subject);
+        $attempt = $this->service->validateAuthentication(
+            $ceremony->uuid,
+            $this->assertion($ceremony, $this->subject->toString(), $context),
+            'example.com',
+        );
+
+        self::assertSame($accepted, $attempt !== null);
+        self::assertNotNull($this->store->findCeremony($ceremony->uuid, $ceremony->type));
+        self::assertSame(0, $this->store->findCredential($this->credentialId)?->record->counter);
+        if ($attempt !== null) {
+            self::assertTrue($this->service->commitAuthentication($attempt));
+            self::assertSame(1, $this->store->findCredential($this->credentialId)?->record->counter);
+        }
+    }
+
     /** @return iterable<string, array{string, string, bool}> */
     public static function userHandles(): iterable
     {
@@ -423,7 +455,8 @@ final class AuthenticationUserHandleTest extends TestCase
         yield 'matching handle and deferred publication' => [true, true];
     }
 
-    private function assertion(WebAuthnCeremony $ceremony, ?string $userHandle): string
+    /** @param array<string, mixed> $context */
+    private function assertion(WebAuthnCeremony $ceremony, ?string $userHandle, array $context = []): string
     {
         $options = $this->codec->decodeRequestOptions($ceremony->optionsJson);
         $clientData = json_encode([
@@ -431,6 +464,7 @@ final class AuthenticationUserHandleTest extends TestCase
             'challenge' => self::base64url($options->challenge),
             'origin' => 'https://example.com',
             'crossOrigin' => false,
+            ...$context,
         ], JSON_THROW_ON_ERROR);
         $authData = hash('sha256', 'example.com', true) . chr(0x05) . pack('N', 1);
         self::assertTrue(openssl_sign($authData . hash('sha256', $clientData, true), $signature, $this->key, OPENSSL_ALGO_SHA256));

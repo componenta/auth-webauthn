@@ -132,3 +132,14 @@ the assertion verification boundary: the upstream decoder and registration
 path can use generic exceptions for malformed browser-supplied binary data.
 COSE invalid-argument errors can still represent either malformed input or an
 invalid key; the current dependency does not expose a fully typed taxonomy.
+
+### Embedding policy
+
+This profile supports same-origin WebAuthn ceremonies only. Registration and
+assertion verification reject crossOrigin=true and any supplied topOrigin,
+before consuming a ceremony or changing credentials. Legacy client data may
+omit crossOrigin. An explicit crossOrigin member must be false. The allowed
+origins configuration authorizes ceremony origins, not embedding sites.
+Supporting cross-origin iframes requires a separate, explicit embedding policy
+that checks the expected top-level origin (WebAuthn Level 3, sections 7.1,
+7.2 and 13.4.9). Same-origin iframe use is not prohibited.

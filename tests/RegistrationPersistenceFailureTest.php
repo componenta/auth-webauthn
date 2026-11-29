@@ -19,16 +19,24 @@ use Webauthn\CredentialRecord;
 
 final class RegistrationPersistenceFailureTest extends TestCase
 {
-    /** @return iterable<string, array{bool}> */
+    /** @return iterable<string, array{bool, array<string, mixed>, bool}> */
     public static function insertionOutcomes(): iterable
     {
-        yield 'successful insertion' => [false];
-        yield 'infrastructure failure' => [true];
+        yield 'successful insertion' => [false, [], true];
+        yield 'infrastructure failure' => [true, [], true];
+        yield 'cross-origin without topOrigin' => [false, ['crossOrigin' => true], false];
+        yield 'cross-origin with allowed origin' => [false, ['crossOrigin' => true, 'topOrigin' => 'https://example.com'], false];
+        yield 'cross-origin with other origin' => [false, ['crossOrigin' => true, 'topOrigin' => 'https://other.example'], false];
+        yield 'unexpected topOrigin' => [false, ['topOrigin' => 'https://example.com'], false];
     }
 
+    /** @param array<string, mixed> $context */
     #[DataProvider('insertionOutcomes')]
-    public function testValidRegistrationConsumesProofAndPropagatesInsertionFailure(bool $fail): void
-    {
+    public function testRegistrationChecksEmbeddingContextBeforeConsumingProofAndPropagatesInsertionFailure(
+        bool $fail,
+        array $context,
+        bool $allowed,
+    ): void {
         $uuids = new UuidFactory();
         $subject = $uuids->generate();
         $id = $uuids->generate();
@@ -44,10 +52,15 @@ final class RegistrationPersistenceFailureTest extends TestCase
         $codec = new WebAuthnCodec();
         $service = new WebAuthnService($config, $store, $codec, new WebAuthnValidator($config));
         $ceremony = $service->beginRegistration($subject, 'user', 'User');
-        $store->expects(self::exactly(2))->method('findCeremony')->with($id, $type)->willReturn($ceremony, null);
+        $lookup = $store->expects($allowed ? self::exactly(2) : self::once())->method('findCeremony')->with($id, $type);
+        if ($allowed) {
+            $lookup->willReturn($ceremony, null);
+        } else {
+            $lookup->willReturn($ceremony);
+        }
 
         $consumed = false;
-        $store->expects(self::once())->method('consumeCeremony')->with($id, $type)->willReturnCallback(
+        $store->expects($allowed ? self::once() : self::never())->method('consumeCeremony')->with($id, $type)->willReturnCallback(
             static function () use (&$consumed): bool {
                 $consumed = true;
                 return true;
@@ -81,6 +94,7 @@ final class RegistrationPersistenceFailureTest extends TestCase
             'challenge' => self::base64url($options->challenge),
             'origin' => 'https://example.com',
             'crossOrigin' => false,
+            ...$context,
         ], JSON_THROW_ON_ERROR);
         $credential = json_encode([
             'id' => self::base64url($credentialId),
@@ -95,7 +109,7 @@ final class RegistrationPersistenceFailureTest extends TestCase
         ], JSON_THROW_ON_ERROR);
 
         $failure = new \RuntimeException('Synthetic credential insertion failure.');
-        $store->expects(self::once())->method('insertCredential')->with(
+        $store->expects($allowed ? self::once() : self::never())->method('insertCredential')->with(
             $subject,
             self::callback(static fn(CredentialRecord $record): bool =>
                 $record->userHandle === $subject->toString()
@@ -115,6 +129,13 @@ final class RegistrationPersistenceFailureTest extends TestCase
             $accepted = $service->completeRegistration($subject, $id, $credential, 'example.com');
         } catch (\RuntimeException $exception) {
             $observed = $exception;
+        }
+
+        if (!$allowed) {
+            self::assertNull($observed);
+            self::assertFalse($accepted);
+            self::assertFalse($consumed);
+            return;
         }
 
         if ($fail) {
