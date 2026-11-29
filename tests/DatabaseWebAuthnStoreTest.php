@@ -122,6 +122,35 @@ final class DatabaseWebAuthnStoreTest extends TestCase
         );
     }
 
+    public function testInvalidStoredExpiryCannotAuthorizeCeremony(): void
+    {
+        self::requireSqlite();
+        $database = SqliteDatabaseFixture::create();
+        $clock = new FrozenClock('2030-01-01T00:00:00Z', 'UTC');
+        $store = new DatabaseWebAuthnStore($database, $clock, new UuidFactory(), new WebAuthnCodec());
+        $type = WebAuthnCeremonyType::Authentication;
+        $ceremony = $store->createCeremony($type, null, null, '{"challenge":"test"}', 300);
+
+        foreach (['2030-02-30 00:00:00', '2030-01-01 24:00:00.000000'] as $expiry) {
+            $database->update('auth_webauthn_ceremonies')->values(['expires_at' => $expiry])->run();
+            foreach (['findCeremony', 'consumeCeremony'] as $operation) {
+                try {
+                    $store->{$operation}($ceremony->uuid, $type);
+                    self::fail('Invalid stored expiry was accepted.');
+                } catch (\UnexpectedValueException $exception) {
+                    self::assertSame('Persisted WebAuthn timestamp is invalid.', $exception->getMessage());
+                }
+                self::assertSame(1, $database->select()->from('auth_webauthn_ceremonies')->where('used_at', null)->count());
+            }
+        }
+
+        $database->update('auth_webauthn_ceremonies')->values(['expires_at' => '2030-01-01 00:05:00.1'])->run();
+        $stored = $store->findCeremony($ceremony->uuid, $type);
+        self::assertNotNull($stored);
+        self::assertSame('2030-01-01 00:05:00.100000', $stored->expiresAt->format('Y-m-d H:i:s.u'));
+        self::assertTrue($store->consumeCeremony($ceremony->uuid, $type));
+    }
+
     private static function requireSqlite(): void
     {
         if (!extension_loaded('pdo_sqlite')) {

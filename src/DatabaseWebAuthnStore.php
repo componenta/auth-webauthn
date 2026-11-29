@@ -378,7 +378,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
                 $timezone,
             );
 
-            if ($date instanceof DateTimeImmutable) {
+            if ($date instanceof DateTimeImmutable && DateTimeImmutable::getLastErrors() === false) {
                 return $date;
             }
         }
