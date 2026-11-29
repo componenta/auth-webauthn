@@ -85,3 +85,10 @@ Registration completion prepares the successful 204 response and its
 non-cacheable headers before entering the service. A response preparation
 failure therefore cannot consume the ceremony or insert a credential. This
 guarantee does not cover delivery failures after registration has committed.
+
+WebAuthn reauthentication options require an authenticated identity and a
+matching authentication session. The ceremony is bound to the stable session
+UUID in addition to the subject. Verification rejects unbound ceremonies and
+ceremonies initiated by another session, even for the same subject, without
+consuming the proof or updating the authenticator counter. Existing unbound
+reauthentication ceremonies must be restarted after upgrading.

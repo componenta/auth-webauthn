@@ -6,6 +6,7 @@ namespace Componenta\Auth\WebAuthn;
 
 use Componenta\Auth\Http\CredentialResponseHeaders;
 use Componenta\Auth\Http\JsonResponseBody;
+use Componenta\Auth\Session\AuthSession;
 use Componenta\Identity\IdentityInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -26,12 +27,17 @@ final readonly class WebAuthnReauthenticationOptionsHandler implements
         ServerRequestInterface $request,
     ): ResponseInterface {
         $identity = $request->getAttribute(IdentityInterface::class);
+        $session = $request->getAttribute(AuthSession::class);
 
-        if (!$identity instanceof IdentityInterface) {
-            return $this->responses->createResponse(401);
+        if (
+            !$identity instanceof IdentityInterface
+            || !$session instanceof AuthSession
+            || !$identity->uuid->equals($session->subjectId)
+        ) {
+            return CredentialResponseHeaders::apply($this->responses->createResponse(401));
         }
 
-        $ceremony = $this->webauthn->beginAuthentication($identity->uuid);
+        $ceremony = $this->webauthn->beginAuthentication($identity->uuid, $session->uuid);
         try {
             $response = $this->responses->createResponse(200);
             JsonResponseBody::write($response, [

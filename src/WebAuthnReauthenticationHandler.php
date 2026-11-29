@@ -75,7 +75,8 @@ final readonly class WebAuthnReauthenticationHandler implements
 
         if (
             $attempt === null
-            || $attempt->bindingId !== null
+            || $attempt->bindingId === null
+            || !$attempt->bindingId->equals($session->uuid)
             || !$attempt->subjectId->equals($identity->uuid)
         ) {
             return $this->denied();

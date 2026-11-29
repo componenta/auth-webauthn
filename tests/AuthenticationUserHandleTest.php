@@ -178,6 +178,7 @@ final class AuthenticationUserHandleTest extends TestCase
         $ceremony = $this->store->findCeremony(Uuid::fromString($options['ceremony_id']), WebAuthnCeremonyType::Authentication);
         self::assertNotNull($ceremony);
         self::assertTrue($ceremony->subjectId?->equals($this->subject));
+        self::assertTrue($ceremony->bindingId?->equals($sessionId));
 
         $identities = $this->createStub(IdentityProviderInterface::class);
         $identities->method('findByUuid')->willReturn($identity);
@@ -218,6 +219,82 @@ final class AuthenticationUserHandleTest extends TestCase
         self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
         self::assertSame(1, $this->store->findCredential($this->credentialId)?->record->counter);
         self::assertNull($this->store->findCeremony($ceremony->uuid, WebAuthnCeremonyType::Authentication));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function invalidReauthenticationBindings(): iterable
+    {
+        yield 'another session of the same subject' => ['other'];
+        yield 'unbound ceremony' => ['unbound'];
+    }
+
+    #[DataProvider('invalidReauthenticationBindings')]
+    public function testReauthenticationRejectsForeignOrUnboundCeremonyWithoutConsumingProof(string $binding): void
+    {
+        $identity = new readonly class($this->subject) implements IdentityInterface {
+            public function __construct(public UuidInterface $uuid) {}
+        };
+        $now = $this->clock->now();
+        $session = new AuthSession(
+            (new UuidFactory())->generate(), $this->subject,
+            new AuthenticationEvidence(['password']), 1, $now, null, $now,
+            $now->modify('+1800 seconds'), $now->modify('+28800 seconds'),
+        );
+        $ceremony = $this->service->beginAuthentication(
+            $this->subject,
+            $binding === 'other' ? (new UuidFactory())->generate() : null,
+        );
+        $identities = $this->createMock(IdentityProviderInterface::class);
+        $identities->expects(self::never())->method('findByUuid');
+        $guard = $this->createMock(AuthenticationGuardInterface::class);
+        $guard->expects(self::never())->method('check');
+        $policies = $this->createMock(AuthSessionPolicyProviderInterface::class);
+        $policies->expects(self::never())->method('for');
+        $sessions = $this->createMock(AuthSessionManagerInterface::class);
+        $sessions->expects(self::never())->method('rotate');
+        $sessions->expects(self::never())->method('revokeGrant');
+        $handler = new WebAuthnReauthenticationHandler(
+            $this->service,
+            new AuthenticatedSessionIssuer($sessions, $policies, new AuthenticationAdmission($identities, $guard)),
+            new AuthSessionGrantPublisher($sessions, new SessionCookieTransport()),
+            new Psr17Factory(),
+        );
+        $request = (new ServerRequest('POST', 'https://example.com/reauthenticate/webauthn'))
+            ->withAttribute(IdentityInterface::class, $identity)
+            ->withAttribute(AuthSession::class, $session)
+            ->withParsedBody([
+                'ceremony_id' => $ceremony->uuid->toString(),
+                'credential' => $this->assertion($ceremony, $this->subject->toString()),
+            ]);
+
+        $response = $handler->handle($request);
+        self::assertSame(401, $response->getStatusCode());
+        self::assertFalse($response->hasHeader('Set-Cookie'));
+        self::assertSame(0, $this->store->findCredential($this->credentialId)?->record->counter);
+        self::assertNotNull($this->store->findCeremony($ceremony->uuid, WebAuthnCeremonyType::Authentication));
+    }
+
+    public function testReauthenticationOptionsRequireMatchingAuthenticatedSession(): void
+    {
+        $identity = new readonly class($this->subject) implements IdentityInterface {
+            public function __construct(public UuidInterface $uuid) {}
+        };
+        $now = $this->clock->now();
+        $foreign = new AuthSession(
+            (new UuidFactory())->generate(), $this->otherSubject,
+            new AuthenticationEvidence(['password']), 1, $now, null, $now,
+            $now->modify('+1800 seconds'), $now->modify('+28800 seconds'),
+        );
+        $request = (new ServerRequest('POST', 'https://example.com/reauthenticate/webauthn'))
+            ->withAttribute(IdentityInterface::class, $identity);
+        $handler = new WebAuthnReauthenticationOptionsHandler($this->service, new Psr17Factory());
+
+        foreach ([$request, $request->withAttribute(AuthSession::class, $foreign)] as $invalid) {
+            $response = $handler->handle($invalid);
+            self::assertSame(401, $response->getStatusCode());
+            self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+            self::assertSame('', (string) $response->getBody());
+        }
     }
 
     /** @return iterable<string, array{bool, bool}> */
