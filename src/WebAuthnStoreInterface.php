@@ -17,6 +17,7 @@ interface WebAuthnStoreInterface
         int $ttlSeconds,
     ): WebAuthnCeremony;
 
+    /** Returns an unused ceremony only if it remains unexpired when the read completes. */
     public function findCeremony(
         UuidInterface $ceremonyId,
         WebAuthnCeremonyType $type,

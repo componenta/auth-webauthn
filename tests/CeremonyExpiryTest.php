@@ -27,6 +27,56 @@ final class CeremonyExpiryTest extends TestCase
     }
 
     #[DataProvider('claimDelays')]
+    public function testLookupDoesNotReturnACeremonyExpiredDuringRead(int $delay, bool $accepted): void
+    {
+        if (!extension_loaded('pdo_sqlite')) {
+            self::markTestSkipped('pdo_sqlite is required.');
+        }
+
+        $database = SqliteDatabaseFixture::create();
+        $clock = new FrozenClock('2030-01-01T00:00:00Z', 'UTC');
+        $uuids = new UuidFactory();
+        $store = new DatabaseWebAuthnStore($database, $clock, $uuids, new WebAuthnCodec());
+        $ceremony = $store->createCeremony(
+            WebAuthnCeremonyType::Authentication,
+            $uuids->generate(),
+            $uuids->generate(),
+            '{"challenge":"test"}',
+            30,
+        );
+        $driver = $database->getDriver(DatabaseInterface::WRITE);
+        self::assertInstanceOf(LoggerAwareInterface::class, $driver);
+        $logger = new class($clock, $delay) extends AbstractLogger {
+            public bool $advanced = false;
+
+            public function __construct(private FrozenClock $clock, private int $delay) {}
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                if (!$this->advanced && str_starts_with((string) $message, 'SELECT')) {
+                    $this->advanced = true;
+                    $this->clock->advance(sprintf('+%d seconds', $this->delay));
+                }
+            }
+        };
+        $driver->setLogger($logger);
+
+        $found = $store->findCeremony($ceremony->uuid, $ceremony->type);
+        self::assertTrue($logger->advanced, 'The lookup must cross the delayed read boundary.');
+        self::assertSame($accepted, $found !== null);
+        self::assertSame(1, $database->select()->from('auth_webauthn_ceremonies')->where('used_at', null)->count());
+
+        if ($accepted) {
+            self::assertNotNull($found);
+            self::assertTrue($ceremony->uuid->equals($found->uuid));
+            self::assertSame($ceremony->optionsJson, $found->optionsJson);
+            self::assertTrue($store->consumeCeremony($ceremony->uuid, $ceremony->type));
+        } else {
+            self::assertFalse($store->consumeCeremony($ceremony->uuid, $ceremony->type));
+        }
+    }
+
+    #[DataProvider('claimDelays')]
     public function testCeremonyMustRemainUnexpiredWhenItsClaimCompletes(
         int $delay,
         bool $accepted,

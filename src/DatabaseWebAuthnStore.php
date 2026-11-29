@@ -97,7 +97,14 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             ->run()
             ->fetch();
 
-        return is_array($row) ? $this->hydrateCeremony($row) : null;
+        if (!is_array($row)) {
+            return null;
+        }
+
+        $ceremony = $this->hydrateCeremony($row);
+
+        // The timestamp in the SELECT predicate may be stale after I/O.
+        return $ceremony->expiresAt > $this->now() ? $ceremony : null;
     }
 
     #[\Override]

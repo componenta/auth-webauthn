@@ -98,3 +98,7 @@ options and credential insertion failures propagate as errors rather than
 being reported as an invalid browser proof. An insertion failure after
 successful consumption does not make the ceremony reusable. Invalid browser
 credential decoding still returns a denial.
+
+Ceremony lookup rechecks expiry after reading and hydrating the stored state.
+An expired lookup returns null without consuming the ceremony, even if it
+was active when the SELECT started.
