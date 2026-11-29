@@ -80,3 +80,8 @@ pre-authentication grant even if ceremony cancellation throws. An unrelated
 previous ceremony remains valid. Already expired or consumed ceremonies need
 no additional cancellation. Storage failures propagate; network delivery
 failure after successful response preparation is not covered by this guarantee.
+
+Registration completion prepares the successful 204 response and its
+non-cacheable headers before entering the service. A response preparation
+failure therefore cannot consume the ceremony or insert a credential. This
+guarantee does not cover delivery failures after registration has committed.

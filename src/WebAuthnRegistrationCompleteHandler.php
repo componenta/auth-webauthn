@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
+use Componenta\Auth\Http\CredentialResponseHeaders;
 use Componenta\Auth\Session\Http\FactorManagementGuard;
 use Componenta\Identity\IdentityInterface;
 use Componenta\Identity\Uuid;
@@ -62,27 +63,28 @@ final readonly class WebAuthnRegistrationCompleteHandler implements
             }
         }
 
-        if (
-            !is_string($credential)
-            || !$this->webauthn->completeRegistration(
-                $identity->uuid,
-                $ceremonyId,
-                $credential,
-                $request->getUri()->getHost(),
-            )
-        ) {
+        if (!is_string($credential)) {
             return $this->denied();
         }
 
-        return $this->responses->createResponse(204)
-            ->withHeader('Cache-Control', 'no-store')
-            ->withHeader('Pragma', 'no-cache');
+        // Prepare the successful response before consuming the ceremony or
+        // registering a new credential.
+        $response = CredentialResponseHeaders::apply($this->responses->createResponse(204));
+
+        if (!$this->webauthn->completeRegistration(
+            $identity->uuid,
+            $ceremonyId,
+            $credential,
+            $request->getUri()->getHost(),
+        )) {
+            return $this->denied();
+        }
+
+        return $response;
     }
 
     private function denied(): ResponseInterface
     {
-        return $this->responses->createResponse(400)
-            ->withHeader('Cache-Control', 'no-store')
-            ->withHeader('Pragma', 'no-cache');
+        return CredentialResponseHeaders::apply($this->responses->createResponse(400));
     }
 }
