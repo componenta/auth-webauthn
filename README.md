@@ -92,3 +92,9 @@ UUID in addition to the subject. Verification rejects unbound ceremonies and
 ceremonies initiated by another session, even for the same subject, without
 consuming the proof or updating the authenticator counter. Existing unbound
 reauthentication ceremonies must be restarted after upgrading.
+
+Server-owned ceremony options must decode successfully. Invalid persisted
+options and credential insertion failures propagate as errors rather than
+being reported as an invalid browser proof. An insertion failure after
+successful consumption does not make the ceremony reusable. Invalid browser
+credential decoding still returns a denial.

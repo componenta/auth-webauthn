@@ -27,6 +27,7 @@ interface WebAuthnStoreInterface
         WebAuthnCeremonyType $type,
     ): bool;
 
+    /** Persists a credential or throws on storage failure, including a uniqueness conflict. */
     public function insertCredential(
         UuidInterface $subjectId,
         CredentialRecord $record,

@@ -94,10 +94,10 @@ final readonly class WebAuthnService
             return false;
         }
 
+        // Persisted options are server-owned data. Corruption or a decoder
+        // failure here is not an invalid browser credential.
+        $options = $this->codec->decodeCreationOptions($ceremony->optionsJson);
         try {
-            $options = $this->codec->decodeCreationOptions(
-                $ceremony->optionsJson,
-            );
             $credential = $this->codec->decodeBrowserCredential(
                 $credentialJson,
             );
@@ -132,11 +132,9 @@ final readonly class WebAuthnService
             return false;
         }
 
-        try {
-            $this->store->insertCredential($subjectId, $record);
-        } catch (\Throwable) {
-            return false;
-        }
+        // Persistence failures must not be reported as invalid client proof.
+        // The ceremony remains consumed; the caller must start a new ceremony.
+        $this->store->insertCredential($subjectId, $record);
 
         return true;
     }
@@ -198,10 +196,10 @@ final readonly class WebAuthnService
             return null;
         }
 
+        // Persisted options are server-owned data. Corruption or a decoder
+        // failure here is not an invalid browser credential.
+        $options = $this->codec->decodeRequestOptions($ceremony->optionsJson);
         try {
-            $options = $this->codec->decodeRequestOptions(
-                $ceremony->optionsJson,
-            );
             $credential = $this->codec->decodeBrowserCredential(
                 $credentialJson,
             );
