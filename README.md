@@ -107,3 +107,9 @@ Ceremony creation checks the deadline after persistence. An expired or failed
 completion removes only the newly created unused ceremony, without consuming
 or cancelling earlier ceremonies. A completion-clock failure propagates after
 compensation; compensation does not consult the failed clock.
+
+Authentication validation copies the stored credential record before calling
+the upstream validator, which mutates its input. A cached store record is
+therefore unchanged until commitAuthentication() succeeds. The service also
+requires the returned record ID and user handle to match the lookup and stored
+subject; an inconsistent store result is an error, not a valid proof.

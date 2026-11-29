@@ -24,6 +24,7 @@ use Componenta\Auth\WebAuthn\Tests\Support\SqliteDatabaseFixture;
 use Componenta\Auth\WebAuthn\WebAuthnCeremony;
 use Componenta\Auth\WebAuthn\WebAuthnCeremonyType;
 use Componenta\Auth\WebAuthn\WebAuthnCodec;
+use Componenta\Auth\WebAuthn\WebAuthnStoreInterface;
 use Componenta\Auth\WebAuthn\WebAuthnConfig;
 use Componenta\Auth\WebAuthn\WebAuthnEvidence;
 use Componenta\Auth\WebAuthn\WebAuthnReauthenticationHandler;
@@ -133,6 +134,63 @@ final class AuthenticationUserHandleTest extends TestCase
         self::assertTrue($this->service->commitAuthentication($attempt));
         self::assertSame(1, $this->store->findCredential($this->credentialId)?->record->counter);
         self::assertFalse($this->service->commitAuthentication($attempt));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function cachedCredentialCases(): iterable
+    {
+        yield 'valid cached record' => ['valid'];
+        yield 'wrong credential identifier' => ['foreign-id'];
+        yield 'wrong persisted user handle' => ['foreign-owner'];
+    }
+
+    #[DataProvider('cachedCredentialCases')]
+    public function testValidationDoesNotMutateTheStoreOwnedCredentialBeforeCommit(string $mode): void
+    {
+        $ceremony = $this->service->beginAuthentication($this->subject);
+        $stored = $this->store->findCredential($this->credentialId);
+        self::assertNotNull($stored);
+
+        if ($mode === 'foreign-id') {
+            $stored->record->publicKeyCredentialId = random_bytes(32);
+        } elseif ($mode === 'foreign-owner') {
+            $stored->record->userHandle = $this->otherSubject->toString();
+        }
+        $before = $this->codec->encodeCredentialRecord($stored->record);
+        $store = $this->createMock(WebAuthnStoreInterface::class);
+        $store->expects(self::once())->method('findCeremony')
+            ->with($ceremony->uuid, WebAuthnCeremonyType::Authentication)->willReturn($ceremony);
+        $store->expects(self::once())->method('findCredential')->with($this->credentialId)->willReturn($stored);
+        $store->expects(self::never())->method('consumeCeremony');
+        $store->expects(self::never())->method('updateCredential');
+        $config = new WebAuthnConfig('example.com', 'Example', ['https://example.com']);
+        $service = new WebAuthnService($config, $store, $this->codec, new WebAuthnValidator($config));
+
+        $attempt = null;
+        $failure = null;
+        try {
+            $attempt = $service->validateAuthentication(
+                $ceremony->uuid,
+                $this->assertion($ceremony, $this->subject->toString()),
+                'example.com',
+            );
+        } catch (\UnexpectedValueException $exception) {
+            $failure = $exception;
+        }
+
+        self::assertSame($before, $this->codec->encodeCredentialRecord($stored->record));
+        if ($mode === 'valid') {
+            self::assertNull($failure);
+            self::assertNotNull($attempt);
+            self::assertNotSame($stored->record, $attempt->record);
+            self::assertSame(0, $stored->record->counter);
+            self::assertSame(0, $attempt->expectedCounter);
+            self::assertSame(1, $attempt->record->counter);
+        } else {
+            self::assertNull($attempt);
+            self::assertInstanceOf(\UnexpectedValueException::class, $failure);
+            self::assertSame('WebAuthn store returned an inconsistent credential.', $failure->getMessage());
+        }
     }
 
     /** @return iterable<string, array{string, string, bool}> */

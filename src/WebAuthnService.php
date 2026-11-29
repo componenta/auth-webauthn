@@ -226,11 +226,21 @@ final readonly class WebAuthnService
             return null;
         }
 
+        if (
+            !hash_equals($credential->rawId, $stored->record->publicKeyCredentialId)
+            || !hash_equals($stored->subjectId->toString(), $stored->record->userHandle)
+        ) {
+            throw new \UnexpectedValueException('WebAuthn store returned an inconsistent credential.');
+        }
+
         $expectedCounter = $stored->record->counter;
 
+        // Upstream validation mutates CredentialRecord in place. A store
+        // may return a cached or in-memory object; do not change it before
+        // the ceremony is consumed and the counter update commits.
         try {
             $updated = $this->validator->authenticate(
-                $stored->record,
+                clone $stored->record,
                 $response,
                 $options,
                 $host,
