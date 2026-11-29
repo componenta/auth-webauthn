@@ -69,3 +69,7 @@ Upgrade these packages together. Session issuance uses the shared Componenta
 Auth session APIs. See [CHANGELOG.md](CHANGELOG.md) for migration details.
 
 See [UPGRADING.md](UPGRADING.md) for factor-management and storage migration requirements.
+
+JSON response bodies use the shared `Componenta\Auth\Http\JsonResponseBody`.
+Encoding and stream failures abort publication with sanitized exceptions;
+credential lifecycle and compensation remain owned by the mechanism.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
+use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
 use Componenta\Auth\Session\PreAuthenticationManagerInterface;
 use Psr\Http\Message\ResponseFactoryInterface;

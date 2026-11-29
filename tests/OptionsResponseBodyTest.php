@@ -113,6 +113,7 @@ final class OptionsResponseBodyTest extends TestCase
         };
         $failure = new \RuntimeException('Synthetic WebAuthn options response stream failed.');
         $stream = $this->createStub(StreamInterface::class);
+        $stream->method('isWritable')->willReturn(true);
         $stream->method('write')->willReturnCallback(
             static function (string $bytes) use ($mode, $sink, $failure): int {
                 if (++$sink->calls > 1) {
@@ -153,9 +154,8 @@ final class OptionsResponseBodyTest extends TestCase
 
             self::assertInstanceOf(\RuntimeException::class, $observed,
                 'Truncated WebAuthn options must not be returned as success.');
-            if ($mode === 'throwing') {
-                self::assertSame($failure, $observed);
-            }
+            self::assertSame('Could not write a complete authentication response.', $observed->getMessage());
+            self::assertNull($observed->getPrevious());
             self::assertSame(2, $sink->calls);
 
             return;

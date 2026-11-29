@@ -75,6 +75,7 @@ final class LoginOptionsPublicationTest extends TestCase
         $service = new WebAuthnService($config, $store, new WebAuthnCodec(), new WebAuthnValidator($config));
         $failure = new \RuntimeException('Synthetic WebAuthn login publication failed.');
         $stream = $this->createStub(StreamInterface::class);
+        $stream->method('isWritable')->willReturn(true);
         $stream->method('write')->willReturnCallback(
             static function (string $bytes) use ($stage, $failure): int {
                 if ($stage === 'body-stalled') return 0;
@@ -110,7 +111,10 @@ final class LoginOptionsPublicationTest extends TestCase
         }
 
         self::assertInstanceOf(\RuntimeException::class, $observed);
-        if ($stage !== 'body-stalled') {
+        if (str_starts_with($stage, 'body-')) {
+            self::assertSame('Could not write a complete authentication response.', $observed->getMessage());
+            self::assertNull($observed->getPrevious());
+        } else {
             self::assertSame($failure, $observed);
         }
         self::assertNull(
