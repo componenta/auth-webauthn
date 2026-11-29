@@ -102,3 +102,8 @@ credential decoding still returns a denial.
 Ceremony lookup rechecks expiry after reading and hydrating the stored state.
 An expired lookup returns null without consuming the ceremony, even if it
 was active when the SELECT started.
+
+Ceremony creation checks the deadline after persistence. An expired or failed
+completion removes only the newly created unused ceremony, without consuming
+or cancelling earlier ceremonies. A completion-clock failure propagates after
+compensation; compensation does not consult the failed clock.

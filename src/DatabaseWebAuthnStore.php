@@ -68,15 +68,29 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             'used_at' => null,
         ])->run();
 
-        return new WebAuthnCeremony(
-            $uuid,
-            $type,
-            $subjectId,
-            $bindingId,
-            $optionsJson,
-            $now,
-            $expiresAt,
-        );
+        try {
+            if ($expiresAt <= $this->now()) {
+                throw new \RuntimeException('WebAuthn ceremony expired before issuance completed.');
+            }
+
+            return new WebAuthnCeremony(
+                $uuid,
+                $type,
+                $subjectId,
+                $bindingId,
+                $optionsJson,
+                $now,
+                $expiresAt,
+            );
+        } catch (\Throwable $exception) {
+            $this->database->delete($this->ceremonyTable)
+                ->where('uuid', $uuid->toString())
+                ->where('type', $type->value)
+                ->where('created_at', $this->format($now))
+                ->where('used_at', null)
+                ->run();
+            throw $exception;
+        }
     }
 
     #[\Override]
