@@ -63,15 +63,17 @@ final class LoginAdmissionTest extends TestCase
         -----END PRIVATE KEY-----
         PEM;
 
-    /** @return iterable<string, array{bool, bool, bool, bool}> */
+    /** @return iterable<string, array{bool, bool, bool, bool, bool}> */
     public static function admission(): iterable
     {
-        yield 'blocked account' => [true, false, false, false];
-        yield 'blocked at final issuance' => [false, true, false, false];
-        yield 'allowed account' => [false, false, false, false];
-        yield 'stock transport without pending grant' => [false, false, true, false];
-        yield 'stock transport replaces pending grant' => [false, false, true, true];
-        yield 'final denial discards pending grant' => [false, true, true, true];
+        yield 'blocked account' => [true, false, false, false, false];
+        yield 'blocked at final issuance' => [false, true, false, false, false];
+        yield 'allowed account' => [false, false, false, false, false];
+        yield 'stock transport without pending grant' => [false, false, true, false, false];
+        yield 'stock transport replaces pending grant' => [false, false, true, true, false];
+        yield 'final denial discards pending grant' => [false, true, true, true, false];
+        yield 'reentrant cleanup before successful login' => [false, false, true, true, true];
+        yield 'reentrant cleanup before final denial' => [false, true, true, true, true];
     }
 
     #[DataProvider('admission')]
@@ -80,6 +82,7 @@ final class LoginAdmissionTest extends TestCase
         bool $finalBlocked,
         bool $useStockTransport,
         bool $hasPendingGrant,
+        bool $reentrant,
     ): void
     {
         if (!extension_loaded('pdo_sqlite')) {
@@ -173,7 +176,15 @@ final class LoginAdmissionTest extends TestCase
         $discarded = 0;
         if ($hasPendingGrant) {
             $state->queue($storage, new SessionCredentialPayload($pendingCredential));
-            $state->onDiscard(static function () use (&$discarded): void { ++$discarded; });
+            $late = $this->createMock(PayloadStorageInterface::class);
+            $late->expects(self::never())->method('store');
+            $state->onDiscard(static function () use ($state, $late, $reentrant, &$discarded): void {
+                ++$discarded;
+                if ($reentrant) {
+                    $state->queue($late, new \stdClass());
+                    $state->onDiscard(static function () use (&$discarded): void { ++$discarded; });
+                }
+            });
         }
         $cookies = new PreAuthenticationCookieTransport();
         $metadata = $this->createStub(SessionMetadataExtractorInterface::class);
@@ -198,7 +209,8 @@ final class LoginAdmissionTest extends TestCase
                 self::assertStringNotContainsString('__Host-auth_session=', $cookies);
             }
             self::assertStringNotContainsString($pendingCredential->toString(), $cookies);
-            self::assertSame($hasPendingGrant ? 1 : 0, $discarded);
+            self::assertSame(($hasPendingGrant ? 1 : 0) + ($reentrant ? 1 : 0), $discarded);
+            self::assertTrue($state->empty);
         } else {
             self::assertSame($blocked ? '' : 'yes', $response->getHeaderLine('X-Test-Published'));
         }

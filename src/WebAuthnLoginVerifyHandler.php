@@ -97,7 +97,7 @@ final readonly class WebAuthnLoginVerifyHandler implements RequestHandlerInterfa
         $transportState = $request->getAttribute(CredentialTransportState::class);
 
         if ($transportState instanceof CredentialTransportState) {
-            $transportState->discardQueued();
+            $transportState->discardQueued(terminal: true);
         }
 
         $grant = $this->sessionIssuer->issue(
