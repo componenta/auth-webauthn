@@ -42,6 +42,12 @@ interface WebAuthnStoreInterface
     /** @return list<WebAuthnCredential> */
     public function allCredentials(UuidInterface $subjectId): array;
 
+    /**
+     * Atomically update only authentication state of the matching registered
+     * credential, preserving its key and registration metadata. A stale or
+     * replaced credential returns false. Nonzero counters must advance;
+     * authenticators that always report zero may keep their counter at zero.
+     */
     public function updateCredential(
         UuidInterface $subjectId,
         CredentialRecord $record,

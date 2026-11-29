@@ -177,17 +177,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             return null;
         }
 
-        $row = $this->database->select()->withDriver(
-            $this->database->getDriver(DatabaseInterface::WRITE),
-            $this->database->getPrefix(),
-        )
-            ->from($this->credentialTable)
-            ->where(
-                'credential_hash',
-                self::credentialHash($credentialId),
-            )
-            ->run()
-            ->fetch();
+        $row = $this->credentialRow($credentialId);
 
         if (!is_array($row)) {
             return null;
@@ -244,10 +234,48 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
     ): bool {
         if (
             $expectedCounter < 0
+            || $record->counter < $expectedCounter
+            || ($expectedCounter > 0 && $record->counter === $expectedCounter)
             || !hash_equals($subjectId->toString(), $record->userHandle)
+            || $record->publicKeyCredentialId === ''
         ) {
             return false;
         }
+
+        // A counter alone does not identify a credential incarnation.
+        // A credential may have been removed and registered again with the
+        // same ID and counter, but a different public key.
+        $row = $this->credentialRow($record->publicKeyCredentialId);
+        if (
+            $row === null
+            || self::stringValue($row, 'subject_uuid') !== $subjectId->toString()
+            || self::stringValue($row, 'counter') !== (string) $expectedCounter
+        ) {
+            return false;
+        }
+
+        $storedJson = self::stringValue($row, 'record_json');
+        $stored = $this->codec->decodeCredentialRecord($storedJson);
+        if (
+            !hash_equals($record->publicKeyCredentialId, $stored->publicKeyCredentialId)
+            || !hash_equals($subjectId->toString(), $stored->userHandle)
+            || $stored->counter !== $expectedCounter
+        ) {
+            throw new \UnexpectedValueException('Persisted WebAuthn credential is inconsistent.');
+        }
+        if (
+            !hash_equals($stored->credentialPublicKey, $record->credentialPublicKey)
+            || $stored->type !== $record->type
+        ) {
+            return false;
+        }
+
+        // Preserve the original key and registration metadata. Authentication
+        // can advance only the counter and the authenticator's mutable flags.
+        $stored->counter = $record->counter;
+        $stored->backupEligible = $record->backupEligible;
+        $stored->backupStatus = $record->backupStatus;
+        $stored->uvInitialized = $record->uvInitialized;
 
         return $this->database->update($this->credentialTable)
             ->where(
@@ -256,9 +284,13 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             )
             ->where('subject_uuid', $subjectId->toString())
             ->where('counter', $expectedCounter)
+            ->where('revision', self::stringValue($row, 'revision'))
+            // Match the exact serialized snapshot as well as the revision:
+            // a delete/reinsert may reset the revision to zero.
+            ->where('record_json', $storedJson)
             ->values([
-                'record_json' => $this->codec->encodeCredentialRecord($record),
-                'counter' => $record->counter,
+                'record_json' => $this->codec->encodeCredentialRecord($stored),
+                'counter' => $stored->counter,
                 'last_used_at' => $this->format($this->now()),
                 // A matched zero-counter update must also count as changed.
                 'revision' => new Fragment('revision + 1'),
@@ -365,6 +397,24 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
                 ? null
                 : $this->date(self::stringValue($row, 'last_used_at')),
         );
+    }
+
+    /** @return array<array-key, mixed>|null */
+    private function credentialRow(#[\SensitiveParameter] string $credentialId): ?array
+    {
+        $row = $this->database->select()->withDriver(
+            $this->database->getDriver(DatabaseInterface::WRITE),
+            $this->database->getPrefix(),
+        )
+            ->from($this->credentialTable)
+            ->where(
+                'credential_hash',
+                self::credentialHash($credentialId),
+            )
+            ->run()
+            ->fetch();
+
+        return is_array($row) ? $row : null;
     }
 
     private static function credentialHash(

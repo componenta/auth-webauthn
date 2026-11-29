@@ -113,3 +113,12 @@ the upstream validator, which mutates its input. A cached store record is
 therefore unchanged until commitAuthentication() succeeds. The service also
 requires the returned record ID and user handle to match the lookup and stored
 subject; an inconsistent store result is an error, not a valid proof.
+
+Credential authentication updates first read the authoritative credential row
+and verify the existing subject, ID, public key and expected counter. Only
+counter and mutable authenticator flags are updated; registration metadata is
+preserved. The write matches both revision and the exact serialized record
+snapshot, preventing a delayed update from overwriting a reinserted different
+key with the same ID, counter and initial revision. Positive counters must
+advance, while zero-counter authenticators remain supported. This does not
+introduce a new schema; the existing revision migration remains required.
