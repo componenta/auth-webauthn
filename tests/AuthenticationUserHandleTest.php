@@ -193,7 +193,7 @@ final class AuthenticationUserHandleTest extends TestCase
         $sessions->expects(self::once())->method('rotate')->with($session, self::callback(
             static fn(AuthenticationEvidence $proof): bool => $proof->hasMethod('webauthn') && $proof->hasCapability('user_verified'),
         ), RotationReason::Reauthentication, $policy)->willReturn($grant);
-        $sessions->expects(self::once())->method('isGrantCurrent')->with($grant)->willReturn(true);
+        $sessions->expects(self::exactly(2))->method('isGrantCurrent')->with($grant)->willReturn(true);
         $sessions->expects(self::never())->method('revoke');
         $handler = new WebAuthnReauthenticationHandler(
             $this->service,

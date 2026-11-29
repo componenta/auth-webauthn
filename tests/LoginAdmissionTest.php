@@ -163,7 +163,7 @@ final class LoginAdmissionTest extends TestCase
                 return $grant;
             },
         );
-        $sessions->expects($blocked ? self::never() : self::once())->method('isGrantCurrent')->willReturn(true);
+        $sessions->expects($blocked ? self::never() : self::exactly(2))->method('isGrantCurrent')->willReturn(true);
         $policies = $this->createStub(AuthSessionPolicyProviderInterface::class);
         $policies->method('for')->willReturn(new AuthSessionPolicy(1800, 28800));
         if ($useStockTransport) {
