@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- Cancel the exact unpublished login, registration or reauthentication ceremony
+  when response creation, JSON preparation or header publication fails. Attempt
+  both login compensations even if one fails.
+
 - Read the ceremony deadline from the writer and reject consumption that
   completes at or after that deadline. Keep the atomic single-use UPDATE;
   the expiry check adds one writer SELECT and does not change the schema.

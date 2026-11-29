@@ -29,6 +29,7 @@ final readonly class WebAuthnLoginOptionsHandler implements RequestHandlerInterf
     ): ResponseInterface {
         $response = $this->responses->createResponse(200);
         $preAuth = $this->preAuthentication->create();
+        $ceremony = null;
 
         try {
             $ceremony = $this->webauthn->beginAuthentication(
@@ -50,10 +51,18 @@ final readonly class WebAuthnLoginOptionsHandler implements RequestHandlerInterf
                 $preAuth,
             );
         } catch (\Throwable $exception) {
-            $this->preAuthentication->consume(
-                $preAuth->credential,
-                $preAuth->requestToken,
-            );
+            // Both independently persisted grants must be cancelled, even
+            // when cancelling the ceremony fails.
+            try {
+                if ($ceremony !== null) {
+                    $this->webauthn->cancelCeremony($ceremony);
+                }
+            } finally {
+                $this->preAuthentication->consume(
+                    $preAuth->credential,
+                    $preAuth->requestToken,
+                );
+            }
 
             throw $exception;
         }

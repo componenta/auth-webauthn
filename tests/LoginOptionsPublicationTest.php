@@ -32,7 +32,7 @@ final class LoginOptionsPublicationTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function publicationFailures(): iterable
     {
-        foreach (['body-stalled', 'body-throwing', 'Content-Type', 'Cache-Control', 'Pragma', 'Set-Cookie', 'X-Pre-Auth-Token'] as $stage) {
+        foreach (['body-stalled', 'body-throwing', 'Content-Type', 'Cache-Control', 'Pragma', 'Set-Cookie', 'X-Pre-Auth-Token', 'cancel-failure'] as $stage) {
             yield $stage => [$stage];
         }
     }
@@ -66,11 +66,20 @@ final class LoginOptionsPublicationTest extends TestCase
                 return $active ? $grant->transaction : null;
             },
         );
-        $store = $this->createStub(WebAuthnStoreInterface::class);
-        $store->method('createCeremony')->willReturn(new WebAuthnCeremony(
+        $ceremony = new WebAuthnCeremony(
             $uuids->generate(), WebAuthnCeremonyType::Authentication, null, $grant->transaction->uuid,
             '{"challenge":"synthetic"}', $now, $now->modify('+300 seconds'),
-        ));
+        );
+        $cleanupFailure = new \RuntimeException('Synthetic ceremony cancellation failed.');
+        $store = $this->createMock(WebAuthnStoreInterface::class);
+        $store->method('createCeremony')->willReturn($ceremony);
+        $cancellation = $store->expects(self::once())->method('consumeCeremony')
+            ->with(self::identicalTo($ceremony->uuid), WebAuthnCeremonyType::Authentication);
+        if ($stage === 'cancel-failure') {
+            $cancellation->willThrowException($cleanupFailure);
+        } else {
+            $cancellation->willReturn(true);
+        }
         $config = new WebAuthnConfig('example.com', 'Example', ['https://example.com']);
         $service = new WebAuthnService($config, $store, new WebAuthnCodec(), new WebAuthnValidator($config));
         $failure = new \RuntimeException('Synthetic WebAuthn login publication failed.');
@@ -78,7 +87,7 @@ final class LoginOptionsPublicationTest extends TestCase
         $stream->method('isWritable')->willReturn(true);
         $stream->method('write')->willReturnCallback(
             static function (string $bytes) use ($stage, $failure): int {
-                if ($stage === 'body-stalled') return 0;
+                if ($stage === 'body-stalled' || $stage === 'cancel-failure') return 0;
                 if ($stage === 'body-throwing') throw $failure;
                 return strlen($bytes);
             },
@@ -111,7 +120,9 @@ final class LoginOptionsPublicationTest extends TestCase
         }
 
         self::assertInstanceOf(\RuntimeException::class, $observed);
-        if (str_starts_with($stage, 'body-')) {
+        if ($stage === 'cancel-failure') {
+            self::assertSame($cleanupFailure, $observed);
+        } elseif (str_starts_with($stage, 'body-')) {
             self::assertSame('Could not write a complete authentication response.', $observed->getMessage());
             self::assertNull($observed->getPrevious());
         } elseif ($stage === 'Set-Cookie') {

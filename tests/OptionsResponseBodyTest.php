@@ -34,6 +34,7 @@ use Componenta\Clock\FrozenClock;
 use Componenta\Identity\IdentityInterface;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidFactory;
+use Componenta\Identity\UuidFactoryInterface;
 use Componenta\Identity\UuidInterface;
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\Response;
@@ -41,6 +42,7 @@ use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseFactoryInterface;
+use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
 
 final class OptionsResponseBodyTest extends TestCase
@@ -49,7 +51,7 @@ final class OptionsResponseBodyTest extends TestCase
     public static function responses(): iterable
     {
         foreach (['login', 'reauthentication', 'registration'] as $operation) {
-            foreach (['complete', 'partial', 'stalled', 'throwing'] as $mode) {
+            foreach (['complete', 'partial', 'stalled', 'throwing', 'not-writable', 'header-failure', 'factory-failure'] as $mode) {
                 yield $operation . ' ' . $mode => [$operation, $mode];
             }
         }
@@ -69,7 +71,14 @@ final class OptionsResponseBodyTest extends TestCase
         };
         $codec = new WebAuthnCodec();
         $config = new WebAuthnConfig('example.com', 'Example', ['https://example.com']);
-        $store = new DatabaseWebAuthnStore(SqliteDatabaseFixture::create(), $clock, $uuids, $codec);
+        $oldId = $uuids->generate();
+        $newId = $uuids->generate();
+        $ceremonyIds = $this->createStub(UuidFactoryInterface::class);
+        $ceremonyIds->method('generate')->willReturn($oldId, $newId);
+        $store = new DatabaseWebAuthnStore(SqliteDatabaseFixture::create(), $clock, $ceremonyIds, $codec);
+        $type = $operation === 'registration' ? WebAuthnCeremonyType::Registration : WebAuthnCeremonyType::Authentication;
+        $oldCeremony = $store->createCeremony($type, $identity->uuid, null, '{"challenge":"previous"}', 300);
+        self::assertTrue($oldId->equals($oldCeremony->uuid));
         $service = new WebAuthnService($config, $store, $codec, new WebAuthnValidator($config));
         $preAuth = new PreAuthenticationGrant(
             new PreAuthenticationTransaction($uuids->generate(), $now, $now->modify('+300 seconds')),
@@ -113,7 +122,7 @@ final class OptionsResponseBodyTest extends TestCase
         };
         $failure = new \RuntimeException('Synthetic WebAuthn options response stream failed.');
         $stream = $this->createStub(StreamInterface::class);
-        $stream->method('isWritable')->willReturn(true);
+        $stream->method('isWritable')->willReturn($mode !== 'not-writable');
         $stream->method('write')->willReturnCallback(
             static function (string $bytes) use ($mode, $sink, $failure): int {
                 if (++$sink->calls > 1) {
@@ -132,7 +141,23 @@ final class OptionsResponseBodyTest extends TestCase
         );
         $stream->method('__toString')->willReturnCallback(static fn(): string => $sink->body);
         $responses = $this->createStub(ResponseFactoryInterface::class);
-        $responses->method('createResponse')->willReturn(new Response(200, [], $stream));
+        if ($mode === 'factory-failure') {
+            $responses->method('createResponse')->willThrowException($failure);
+        } elseif ($mode === 'header-failure') {
+            $response = $this->createStub(ResponseInterface::class);
+            $response->method('getBody')->willReturn($stream);
+            $response->method('withHeader')->willReturnCallback(
+                static function (string $name, mixed $value) use ($response, $failure): ResponseInterface {
+                    if ($name === 'Pragma') {
+                        throw $failure;
+                    }
+                    return $response;
+                },
+            );
+            $responses->method('createResponse')->willReturn($response);
+        } else {
+            $responses->method('createResponse')->willReturn(new Response(200, [], $stream));
+        }
         $handler = match ($operation) {
             'login' => new WebAuthnLoginOptionsHandler(
                 $service,
@@ -144,7 +169,7 @@ final class OptionsResponseBodyTest extends TestCase
             'registration' => new WebAuthnRegistrationOptionsHandler($service, $responses, $factorManagement),
         };
 
-        if (in_array($mode, ['stalled', 'throwing'], true)) {
+        if (!in_array($mode, ['complete', 'partial'], true)) {
             $observed = null;
             try {
                 $handler->handle($request);
@@ -154,9 +179,19 @@ final class OptionsResponseBodyTest extends TestCase
 
             self::assertInstanceOf(\RuntimeException::class, $observed,
                 'Truncated WebAuthn options must not be returned as success.');
-            self::assertSame('Could not write a complete authentication response.', $observed->getMessage());
-            self::assertNull($observed->getPrevious());
-            self::assertSame(2, $sink->calls);
+            if ($mode === 'factory-failure') {
+                self::assertSame($failure, $observed);
+            } else {
+                self::assertSame(
+                    $mode === 'header-failure'
+                        ? 'Could not apply authentication response headers.'
+                        : 'Could not write a complete authentication response.',
+                    $observed->getMessage(),
+                );
+                self::assertNull($observed->getPrevious());
+            }
+            self::assertNull($store->findCeremony($newId, $type), 'Unpublished ceremonies must not be usable.');
+            self::assertNotNull($store->findCeremony($oldId, $type), 'Cancellation must not affect a previous ceremony.');
 
             return;
         }
@@ -172,6 +207,8 @@ final class OptionsResponseBodyTest extends TestCase
             $operation === 'registration' ? WebAuthnCeremonyType::Registration : WebAuthnCeremonyType::Authentication,
         );
         self::assertNotNull($ceremony);
+        self::assertTrue($newId->equals($ceremony->uuid));
+        self::assertNotNull($store->findCeremony($oldId, $type));
         self::assertSame(json_decode($ceremony->optionsJson, true, flags: JSON_THROW_ON_ERROR), $body['options']);
         self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
         self::assertStringContainsString('no-store', $response->getHeaderLine('Cache-Control'));

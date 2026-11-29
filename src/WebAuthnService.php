@@ -173,6 +173,16 @@ final readonly class WebAuthnService
         );
     }
 
+    /**
+     * Invalidate this exact ceremony, if it is still usable.
+     * An expired or already consumed ceremony needs no further cancellation.
+     * Storage failures propagate to the caller.
+     */
+    public function cancelCeremony(WebAuthnCeremony $ceremony): void
+    {
+        $this->store->consumeCeremony($ceremony->uuid, $ceremony->type);
+    }
+
     public function validateAuthentication(
         UuidInterface $ceremonyId,
         #[\SensitiveParameter]

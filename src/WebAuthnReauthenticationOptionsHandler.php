@@ -32,17 +32,23 @@ final readonly class WebAuthnReauthenticationOptionsHandler implements
         }
 
         $ceremony = $this->webauthn->beginAuthentication($identity->uuid);
-        $response = $this->responses->createResponse(200);
-        JsonResponseBody::write($response, [
-            'ceremony_id' => $ceremony->uuid->toString(),
-            'options' => json_decode(
-                $ceremony->optionsJson,
-                true,
-                64,
-                JSON_THROW_ON_ERROR,
-            ),
-        ]);
+        try {
+            $response = $this->responses->createResponse(200);
+            JsonResponseBody::write($response, [
+                'ceremony_id' => $ceremony->uuid->toString(),
+                'options' => json_decode(
+                    $ceremony->optionsJson,
+                    true,
+                    64,
+                    JSON_THROW_ON_ERROR,
+                ),
+            ]);
 
-        return CredentialResponseHeaders::applyJson($response);
+            return CredentialResponseHeaders::applyJson($response);
+        } catch (\Throwable $exception) {
+            $this->webauthn->cancelCeremony($ceremony);
+
+            throw $exception;
+        }
     }
 }

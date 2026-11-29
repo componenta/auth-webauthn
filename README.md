@@ -73,3 +73,10 @@ See [UPGRADING.md](UPGRADING.md) for factor-management and storage migration req
 JSON response bodies use the shared `Componenta\Auth\Http\JsonResponseBody`.
 Encoding and stream failures abort publication with sanitized exceptions;
 credential lifecycle and compensation remain owned by the mechanism.
+
+Unpublished WebAuthn options are cancelled by exact ceremony ID and type when
+response preparation fails. The login handler independently compensates its
+pre-authentication grant even if ceremony cancellation throws. An unrelated
+previous ceremony remains valid. Already expired or consumed ceremonies need
+no additional cancellation. Storage failures propagate; network delivery
+failure after successful response preparation is not covered by this guarantee.
