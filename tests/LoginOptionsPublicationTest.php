@@ -32,7 +32,7 @@ final class LoginOptionsPublicationTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function publicationFailures(): iterable
     {
-        foreach (['body-stalled', 'body-throwing', 'Content-Type', 'Set-Cookie', 'X-Pre-Auth-Token'] as $stage) {
+        foreach (['body-stalled', 'body-throwing', 'Content-Type', 'Cache-Control', 'Pragma', 'Set-Cookie', 'X-Pre-Auth-Token'] as $stage) {
             yield $stage => [$stage];
         }
     }
@@ -123,7 +123,9 @@ final class LoginOptionsPublicationTest extends TestCase
             self::assertSame('Could not publish pre-authentication request token.', $observed->getMessage());
             self::assertNull($observed->getPrevious());
         } else {
-            self::assertSame($failure, $observed);
+            self::assertInstanceOf(\Componenta\Auth\Http\Exception\TransportException::class, $observed);
+            self::assertSame('Could not apply authentication response headers.', $observed->getMessage());
+            self::assertNull($observed->getPrevious());
         }
         self::assertNull(
             $manager->verify($grant->credential, $grant->requestToken),

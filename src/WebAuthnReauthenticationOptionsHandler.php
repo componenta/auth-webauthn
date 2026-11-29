@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
+use Componenta\Auth\Http\CredentialResponseHeaders;
 use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Identity\IdentityInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -42,9 +43,6 @@ final readonly class WebAuthnReauthenticationOptionsHandler implements
             ),
         ]);
 
-        return $response
-            ->withHeader('Content-Type', 'application/json')
-            ->withHeader('Cache-Control', 'no-store')
-            ->withHeader('Pragma', 'no-cache');
+        return CredentialResponseHeaders::applyJson($response);
     }
 }

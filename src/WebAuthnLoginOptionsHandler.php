@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
+use Componenta\Auth\Http\CredentialResponseHeaders;
 use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
 use Componenta\Auth\Session\PreAuthenticationManagerInterface;
@@ -45,10 +46,7 @@ final readonly class WebAuthnLoginOptionsHandler implements RequestHandlerInterf
             ]);
 
             return $this->preAuthenticationPublisher->publish(
-                $response
-                    ->withHeader('Content-Type', 'application/json')
-                    ->withHeader('Cache-Control', 'no-store')
-                    ->withHeader('Pragma', 'no-cache'),
+                CredentialResponseHeaders::applyJson($response),
                 $preAuth,
             );
         } catch (\Throwable $exception) {
