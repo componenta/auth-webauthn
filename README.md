@@ -122,3 +122,13 @@ snapshot, preventing a delayed update from overwriting a reinserted different
 key with the same ID, counter and initial revision. Positive counters must
 advance, while zero-counter authenticators remain supported. This does not
 introduce a new schema; the existing revision migration remains required.
+
+Once the browser assertion and persisted request options have been decoded,
+assertion verification distinguishes WebAuthn verification/counter rejections
+and COSE invalid-argument failures (including malformed DER signatures) from
+unexpected verifier failures. The latter throw a sanitized RuntimeException
+without a chained credential-bearing cause. This is deliberately limited to
+the assertion verification boundary: the upstream decoder and registration
+path can use generic exceptions for malformed browser-supplied binary data.
+COSE invalid-argument errors can still represent either malformed input or an
+invalid key; the current dependency does not expose a fully typed taxonomy.

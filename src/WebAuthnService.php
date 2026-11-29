@@ -8,6 +8,8 @@ use Componenta\Identity\UuidInterface;
 use Webauthn\AuthenticatorAssertionResponse;
 use Webauthn\AuthenticatorAttestationResponse;
 use Webauthn\AuthenticatorSelectionCriteria;
+use Webauthn\Exception\AuthenticatorResponseVerificationException;
+use Webauthn\Exception\CounterException;
 use Webauthn\PublicKeyCredentialCreationOptions;
 use Webauthn\PublicKeyCredentialParameters;
 use Webauthn\PublicKeyCredentialRequestOptions;
@@ -238,16 +240,23 @@ final readonly class WebAuthnService
         // Upstream validation mutates CredentialRecord in place. A store
         // may return a cached or in-memory object; do not change it before
         // the ceremony is consumed and the counter update commits.
+        $candidate = clone $stored->record;
         try {
             $updated = $this->validator->authenticate(
-                clone $stored->record,
+                $candidate,
                 $response,
                 $options,
                 $host,
                 $ceremony->subjectId?->toString(),
             );
-        } catch (\Throwable) {
+        } catch (AuthenticatorResponseVerificationException|CounterException|\InvalidArgumentException) {
+            // COSE's malformed ASN.1 signature also uses InvalidArgumentException.
             return null;
+        } catch (\Throwable) {
+            // Decoding is already complete; unexpected verifier failures,
+            // including unreadable stored key data, are not ordinary denials.
+            // Do not retain upstream exceptions with credential material.
+            throw new \RuntimeException('WebAuthn assertion verification could not be completed.');
         }
 
         if (

@@ -193,6 +193,65 @@ final class AuthenticationUserHandleTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function assertionOutcomes(): iterable
+    {
+        yield 'valid proof' => ['valid'];
+        yield 'incorrect signature' => ['signature'];
+        yield 'malformed DER signature' => ['der'];
+        yield 'counter replay' => ['counter'];
+        yield 'corrupted persisted public key' => ['stored-key'];
+    }
+
+    #[DataProvider('assertionOutcomes')]
+    public function testAssertionVerificationSeparatesProofRejectionAndUnexpectedFailure(string $mode): void
+    {
+        if ($mode === 'counter' || $mode === 'stored-key') {
+            $original = $this->store->findCredential($this->credentialId);
+            self::assertNotNull($original);
+            $replacement = clone $original->record;
+            if ($mode === 'counter') {
+                $replacement->counter = 1;
+            } else {
+                // Incomplete CBOR map. It is the server-owned key, not
+                // the incoming signature, that the decoder cannot read.
+                $replacement->credentialPublicKey = "\xa1";
+            }
+            $this->store->removeCredential($this->subject, $this->credentialId);
+            $this->store->insertCredential($this->subject, $replacement);
+        }
+
+        $ceremony = $this->service->beginAuthentication($this->subject);
+        $json = $this->assertion($ceremony, $this->subject->toString());
+        if ($mode === 'signature' || $mode === 'der') {
+            $browser = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            $browser['response']['signature'] = self::base64url(
+                $mode === 'der' ? 'invalid DER' : str_repeat("\0", 64),
+            );
+            $json = json_encode($browser, JSON_THROW_ON_ERROR);
+        }
+
+        $attempt = null;
+        $failure = null;
+        try {
+            $attempt = $this->service->validateAuthentication($ceremony->uuid, $json, 'example.com');
+        } catch (\RuntimeException $exception) {
+            $failure = $exception;
+        }
+
+        self::assertNotNull($this->store->findCeremony($ceremony->uuid, $ceremony->type));
+        self::assertSame($mode === 'counter' ? 1 : 0, $this->store->findCredential($this->credentialId)?->record->counter);
+        if ($mode === 'stored-key') {
+            self::assertNull($attempt);
+            self::assertInstanceOf(\RuntimeException::class, $failure);
+            self::assertSame('WebAuthn assertion verification could not be completed.', $failure->getMessage());
+            self::assertNull($failure->getPrevious());
+        } else {
+            self::assertNull($failure);
+            self::assertSame($mode === 'valid', $attempt !== null);
+        }
+    }
+
     /** @return iterable<string, array{string, string, bool}> */
     public static function userHandles(): iterable
     {
