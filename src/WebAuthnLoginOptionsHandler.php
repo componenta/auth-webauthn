@@ -6,7 +6,9 @@ namespace Componenta\Auth\WebAuthn;
 
 use Componenta\Auth\Http\CredentialResponseHeaders;
 use Componenta\Auth\Http\JsonResponseBody;
+use Componenta\Auth\Session\Exception\PreAuthenticationLimitExceeded;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
+use Componenta\Auth\Session\Http\PreAuthenticationLimitResponse;
 use Componenta\Auth\Session\PreAuthenticationManagerInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -28,7 +30,11 @@ final readonly class WebAuthnLoginOptionsHandler implements RequestHandlerInterf
         ServerRequestInterface $request,
     ): ResponseInterface {
         $response = $this->responses->createResponse(200);
-        $preAuth = $this->preAuthentication->create();
+        try {
+            $preAuth = $this->preAuthentication->create();
+        } catch (PreAuthenticationLimitExceeded $limit) {
+            return PreAuthenticationLimitResponse::create($this->responses, $limit);
+        }
         $ceremony = null;
 
         try {
