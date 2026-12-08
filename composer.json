@@ -1,6 +1,6 @@
 {
     "name": "componenta/auth-webauthn",
-    "description": "WebAuthn/passkey authentication and reauthentication for Componenta Auth 3",
+    "description": "WebAuthn/passkey authentication and reauthentication for Componenta Auth 4",
     "type": "library",
     "license": "MIT",
     "require": {
@@ -9,8 +9,8 @@
         "ext-openssl": "*",
         "componenta/auth": "^4.0.0",
         "componenta/auth-http": "^2.0.0",
-        "componenta/auth-session": "^2.0.1",
-        "componenta/auth-session-http": "^3.0.1",
+        "componenta/auth-session": "^2.0.0",
+        "componenta/auth-session-http": "^3.0.0",
         "componenta/identity": "^1.1.1",
         "cycle/database": "^2.24.0",
         "psr/clock": "^1.0",
@@ -25,7 +25,7 @@
     },
     "require-dev": {
         "componenta/clock": "^1.2.0 || ^2.0",
-        "nyholm/psr7": "^1.8",
+        "nyholm/psr7": "^1.8.2",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^12.0"
     },
@@ -39,29 +39,11 @@
             "Componenta\\Auth\\WebAuthn\\Tests\\": "tests/"
         }
     },
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/componenta/auth.git"
-        },
-        {
-            "type": "vcs",
-            "url": "https://github.com/componenta/auth-session.git"
-        },
-        {
-            "type": "vcs",
-            "url": "https://github.com/componenta/auth-session-http.git"
-        },
-        {
-            "type": "vcs",
-            "url": "https://github.com/componenta/auth-http.git"
-        }
-    ],
     "minimum-stability": "stable",
     "prefer-stable": true,
     "extra": {
         "branch-alias": {
-            "dev-main": "2.0.x-dev",
+            "dev-main": "3.0.x-dev",
             "dev-fix/auth-dependency-audit-2026-11-27": "3.0.x-dev",
             "dev-refactor/shared-auth-http-2026-11-29": "3.0.x-dev"
         }

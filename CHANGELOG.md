@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased (3.0.0)
+## v3.0.0 (2026-12-08)
 
 ### Fixed
+
+- Return the shared pre-authentication limit response when no login ceremony can be started.
 
 - Cancel the exact unpublished login, registration or reauthentication ceremony
   when response creation, JSON preparation or header publication fails. Attempt
@@ -17,7 +19,7 @@
 - Require Componenta Auth 4, Auth Session 2 and Auth Session HTTP 3, including
   the CSRF 4 browser transport. Upgrade the authentication packages together;
   the previous Auth 3 and Session HTTP 2 dependency families are incompatible.
-- Require `componenta/identity ^1.1.1` and test with `componenta/clock ^1.2.0`.
+- Require `componenta/identity ^1.1.1`. The test matrix covers Clock 1.2 and 2.
 
 ### Migration
 

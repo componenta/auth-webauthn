@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn\Tests;
 
+use Componenta\Auth\Session\Exception\PreAuthenticationLimitExceeded;
 use Componenta\Auth\Session\Http\PreAuthenticationCookieTransport;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
 use Componenta\Auth\Session\PreAuthenticationCredential;
@@ -20,6 +21,7 @@ use Componenta\Auth\WebAuthn\WebAuthnService;
 use Componenta\Auth\WebAuthn\WebAuthnStoreInterface;
 use Componenta\Auth\WebAuthn\WebAuthnValidator;
 use Componenta\Identity\UuidFactory;
+use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -29,6 +31,41 @@ use Psr\Http\Message\StreamInterface;
 
 final class LoginOptionsPublicationTest extends TestCase
 {
+    /** @return iterable<string, array{bool, int}> */
+    public static function preAuthenticationLimits(): iterable
+    {
+        yield 'issuance rate limit' => [false, 429];
+        yield 'storage capacity' => [true, 503];
+    }
+
+    #[DataProvider('preAuthenticationLimits')]
+    public function testPreAuthenticationLimitResponse(bool $capacityExceeded, int $status): void
+    {
+        $manager = $this->createMock(PreAuthenticationManagerInterface::class);
+        $manager->expects(self::once())->method('create')
+            ->willThrowException(new PreAuthenticationLimitExceeded(17, $capacityExceeded));
+        $manager->expects(self::never())->method('consume');
+
+        $store = $this->createMock(WebAuthnStoreInterface::class);
+        $store->expects(self::never())->method('createCeremony');
+        $config = new WebAuthnConfig('example.com', 'Example', ['https://example.com']);
+        $service = new WebAuthnService($config, $store, new WebAuthnCodec(), new WebAuthnValidator($config));
+        $handler = new WebAuthnLoginOptionsHandler(
+            $service,
+            $manager,
+            new PreAuthenticationGrantPublisher(new PreAuthenticationCookieTransport()),
+            new Psr17Factory(),
+        );
+
+        $response = $handler->handle(new ServerRequest('POST', 'https://example.com/webauthn/options'));
+
+        self::assertSame($status, $response->getStatusCode());
+        self::assertSame('17', $response->getHeaderLine('Retry-After'));
+        self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+        self::assertFalse($response->hasHeader('Set-Cookie'));
+        self::assertFalse($response->hasHeader('X-Pre-Auth-Token'));
+    }
+
     /** @return iterable<string, array{string}> */
     public static function publicationFailures(): iterable
     {
