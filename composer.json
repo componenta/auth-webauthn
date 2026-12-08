@@ -21,7 +21,8 @@
         "web-auth/webauthn-lib": "^5.3.17"
     },
     "conflict": {
-        "spomky-labs/pki-framework": "<1.6.3"
+        "spomky-labs/pki-framework": "<1.6.3",
+        "webmozart/assert": "<1.11.0"
     },
     "require-dev": {
         "componenta/clock": "^1.2.0 || ^2.0",

@@ -20,6 +20,7 @@
   the CSRF 4 browser transport. Upgrade the authentication packages together;
   the previous Auth 3 and Session HTTP 2 dependency families are incompatible.
 - Require `componenta/identity ^1.1.1`. The test matrix covers Clock 1.2 and 2.
+- Require Webmozart Assert 1.11 or newer for PHP 8.4-compatible callable assertions.
 
 ### Migration
 
