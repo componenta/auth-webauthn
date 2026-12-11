@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
-use Componenta\Auth\DeniedReasonInterface;
 use Componenta\Auth\AuthenticationGuardInterface;
-use Componenta\Auth\Http\CredentialTransportState;
 use Componenta\Auth\Session\AuthenticatedSessionIssuer;
 use Componenta\Auth\Session\Http\AuthSessionGrantPublisher;
+use Componenta\Auth\Session\Http\BrowserLoginCompletion;
 use Componenta\Auth\Session\Http\PreAuthenticationConsumer;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
 use Componenta\Auth\Session\Http\SessionMetadataExtractorInterface;
@@ -22,17 +21,26 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final readonly class WebAuthnLoginVerifyHandler implements RequestHandlerInterface
 {
+    private BrowserLoginCompletion $login;
+
     public function __construct(
         private WebAuthnService $webauthn,
         private IdentityProviderInterface $identities,
         private PreAuthenticationConsumer $preAuthentication,
         private PreAuthenticationGrantPublisher $preAuthenticationPublisher,
-        private AuthenticatedSessionIssuer $sessionIssuer,
-        private AuthSessionGrantPublisher $sessionPublisher,
-        private SessionMetadataExtractorInterface $metadata,
+        AuthenticatedSessionIssuer $sessionIssuer,
+        AuthSessionGrantPublisher $sessionPublisher,
+        SessionMetadataExtractorInterface $metadata,
         private ResponseFactoryInterface $responses,
         private AuthenticationGuardInterface $guard,
-    ) {}
+    ) {
+        $this->login = new BrowserLoginCompletion(
+            $sessionIssuer,
+            $metadata,
+            $sessionPublisher,
+            $preAuthenticationPublisher,
+        );
+    }
 
     #[\Override]
     public function handle(
@@ -94,26 +102,12 @@ final readonly class WebAuthnLoginVerifyHandler implements RequestHandlerInterfa
             );
         }
 
-        $transportState = $request->getAttribute(CredentialTransportState::class);
-
-        if ($transportState instanceof CredentialTransportState) {
-            $transportState->discardQueued(terminal: true);
-        }
-
-        $grant = $this->sessionIssuer->issue(
-            $identity,
-            $attempt->evidence,
-            $this->metadata->extract($request),
-        );
-
-        if ($grant instanceof DeniedReasonInterface) {
-            return $this->preAuthenticationPublisher->clear($this->denied());
-        }
-
-        return $this->sessionPublisher->publish(
+        return $this->login->complete(
             $request,
             $response,
-            $grant,
+            $identity,
+            $attempt->evidence,
+            $this->denied(...),
         );
     }
 
