@@ -40,6 +40,7 @@ use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\ResponseFactoryInterface;
 use Symfony\Component\Uid\Uuid as SymfonyUuid;
 use Webauthn\CredentialRecord;
 use Webauthn\TrustPath\EmptyTrustPath;
@@ -302,6 +303,7 @@ final class AuthenticationUserHandleTest extends TestCase
     public function testReauthenticationOptionsAndVerifyAcceptAnOptionalHandleAndPublishTheRotatedSession(
         bool $includeHandle,
         bool $deferred,
+        bool $retryAfterResponseFailure,
     ): void {
         $identity = new readonly class($this->subject) implements IdentityInterface {
             public function __construct(public UuidInterface $uuid) {}
@@ -344,18 +346,29 @@ final class AuthenticationUserHandleTest extends TestCase
         ), RotationReason::Reauthentication, $policy)->willReturn($grant);
         $sessions->expects(self::exactly(2))->method('isGrantCurrent')->with($grant)->willReturn(true);
         $sessions->expects(self::never())->method('revoke');
-        $handler = new WebAuthnReauthenticationHandler(
-            $this->service,
-            new AuthenticatedSessionIssuer($sessions, $policies, new AuthenticationAdmission($identities, $guard)),
-            new AuthSessionGrantPublisher($sessions, new SessionCookieTransport()),
-            new Psr17Factory(),
-        );
+        $issuer = new AuthenticatedSessionIssuer($sessions, $policies, new AuthenticationAdmission($identities, $guard));
+        $publisher = new AuthSessionGrantPublisher($sessions, new SessionCookieTransport());
+        $handler = new WebAuthnReauthenticationHandler($this->service, $issuer, $publisher, new Psr17Factory());
         $state = new CredentialTransportState();
         if ($deferred) $request = $request->withAttribute(CredentialTransportState::class, $state);
         $request = $request->withParsedBody([
             'ceremony_id' => $ceremony->uuid->toString(),
             'credential' => $this->assertion($ceremony, $includeHandle ? $this->subject->toString() : null),
         ]);
+
+        if ($retryAfterResponseFailure) {
+            $failure = new \RuntimeException('Could not allocate the response.');
+            $responses = $this->createMock(ResponseFactoryInterface::class);
+            $responses->expects(self::once())->method('createResponse')->with(204)->willThrowException($failure);
+            $unavailable = new WebAuthnReauthenticationHandler($this->service, $issuer, $publisher, $responses);
+
+            try {
+                $unavailable->handle($request);
+                self::fail('The response failure must be propagated.');
+            } catch (\RuntimeException $exception) {
+                self::assertSame($failure, $exception);
+            }
+        }
 
         $response = $handler->handle($request);
 
@@ -375,23 +388,29 @@ final class AuthenticationUserHandleTest extends TestCase
     {
         yield 'another session of the same subject' => ['other'];
         yield 'unbound ceremony' => ['unbound'];
+        yield 'matching session binding with a different subject' => ['foreign-subject'];
     }
 
     #[DataProvider('invalidReauthenticationBindings')]
     public function testReauthenticationRejectsForeignOrUnboundCeremonyWithoutConsumingProof(string $binding): void
     {
-        $identity = new readonly class($this->subject) implements IdentityInterface {
+        $sessionSubject = $binding === 'foreign-subject' ? $this->otherSubject : $this->subject;
+        $identity = new readonly class($sessionSubject) implements IdentityInterface {
             public function __construct(public UuidInterface $uuid) {}
         };
         $now = $this->clock->now();
         $session = new AuthSession(
-            (new UuidFactory())->generate(), $this->subject,
+            (new UuidFactory())->generate(), $sessionSubject,
             new AuthenticationEvidence(['password']), 1, $now, null, $now,
             $now->modify('+1800 seconds'), $now->modify('+28800 seconds'),
         );
         $ceremony = $this->service->beginAuthentication(
             $this->subject,
-            $binding === 'other' ? (new UuidFactory())->generate() : null,
+            match ($binding) {
+                'other' => (new UuidFactory())->generate(),
+                'unbound' => null,
+                default => $session->uuid,
+            },
         );
         $identities = $this->createMock(IdentityProviderInterface::class);
         $identities->expects(self::never())->method('findByUuid');
@@ -446,13 +465,14 @@ final class AuthenticationUserHandleTest extends TestCase
         }
     }
 
-    /** @return iterable<string, array{bool, bool}> */
+    /** @return iterable<string, array{bool, bool, bool}> */
     public static function publication(): iterable
     {
-        yield 'null handle and direct publication' => [false, false];
-        yield 'null handle and deferred publication' => [false, true];
-        yield 'matching handle and direct publication' => [true, false];
-        yield 'matching handle and deferred publication' => [true, true];
+        yield 'null handle and direct publication' => [false, false, false];
+        yield 'null handle and deferred publication' => [false, true, false];
+        yield 'matching handle and direct publication' => [true, false, false];
+        yield 'matching handle and deferred publication' => [true, true, false];
+        yield 'same proof retried after response allocation failed' => [true, false, true];
     }
 
     /** @param array<string, mixed> $context */
