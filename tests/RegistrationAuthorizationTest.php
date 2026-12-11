@@ -81,7 +81,7 @@ final class RegistrationAuthorizationTest extends TestCase
         );
         $registry = $this->createStub(\Componenta\Auth\Session\AuthSessionRegistryInterface::class);
         $registry->method('find')->willReturn($session);
-        $identities = $this->createStub(\Componenta\Auth\IdentityProviderInterface::class);
+        $identities = $this->createStub(\Componenta\Identity\IdentityProviderInterface::class);
         $identities->method('findByUuid')->willReturn($identity);
         $guard = $this->createStub(\Componenta\Auth\AuthenticationGuardInterface::class);
         $guard->method('check')->willReturn(null);
@@ -154,7 +154,7 @@ final class RegistrationAuthorizationTest extends TestCase
         return new \Componenta\Auth\Session\Http\FactorManagementGuard(
             $this->createStub(\Componenta\Auth\Session\AuthSessionRegistryInterface::class),
             new \Componenta\Auth\AuthenticationAdmission(
-                $this->createStub(\Componenta\Auth\IdentityProviderInterface::class),
+                $this->createStub(\Componenta\Identity\IdentityProviderInterface::class),
                 $this->createStub(\Componenta\Auth\AuthenticationGuardInterface::class),
             ),
             new \Componenta\Auth\Session\AssuranceRequirement(['password'], maxAge: 300),

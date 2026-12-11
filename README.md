@@ -61,7 +61,7 @@ compatible with the added column, so the schema can be upgraded first.
 
 PHP 8.4 or newer and the coordinated Componenta Auth 4 dependencies:
 `componenta/auth ^4.0.0`, `componenta/auth-session ^2.0.0` and
-`componenta/auth-session-http ^3.0.0`. The browser transport uses
+`componenta/auth-session-http ^4.0`. The browser transport uses
 `componenta/http-csrf-middleware ^4.0.0`. Unsafe CSRF-protected requests require
 valid Origin/Referer evidence and an admitted CSRF token.
 
