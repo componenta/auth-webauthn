@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
-use Componenta\Auth\DeniedReasonInterface;
+use Closure;
+use Componenta\Auth\AuthenticationEvidence;
 use Componenta\Auth\Session\AuthSession;
 use Componenta\Auth\Session\AuthenticatedSessionIssuer;
 use Componenta\Auth\Session\Http\AuthSessionGrantPublisher;
+use Componenta\Auth\Session\Http\SessionReauthentication;
 use Componenta\Identity\IdentityInterface;
 use Componenta\Identity\Uuid;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -18,40 +20,47 @@ use Psr\Http\Server\RequestHandlerInterface;
 final readonly class WebAuthnReauthenticationHandler implements
     RequestHandlerInterface
 {
+    private SessionReauthentication $reauthentication;
+
     public function __construct(
         private WebAuthnService $webauthn,
-        private AuthenticatedSessionIssuer $sessionIssuer,
-        private AuthSessionGrantPublisher $publisher,
-        private ResponseFactoryInterface $responses,
-    ) {}
+        AuthenticatedSessionIssuer $sessionIssuer,
+        AuthSessionGrantPublisher $publisher,
+        ResponseFactoryInterface $responses,
+    ) {
+        $this->reauthentication = new SessionReauthentication($sessionIssuer, $publisher, $responses);
+    }
 
     #[\Override]
     public function handle(
         #[\SensitiveParameter]
         ServerRequestInterface $request,
     ): ResponseInterface {
-        $identity = $request->getAttribute(IdentityInterface::class);
-        $session = $request->getAttribute(AuthSession::class);
-        $body = $request->getParsedBody();
+        return $this->reauthentication->handle($request, $this->prepare(...));
+    }
 
-        if (
-            !$identity instanceof IdentityInterface
-            || !$session instanceof AuthSession
-            || !$identity->uuid->equals($session->subjectId)
-            || !is_array($body)
-            || !is_string($body['ceremony_id'] ?? null)
-        ) {
-            return $this->denied();
+    /**
+     * @param array<array-key, mixed> $body
+     * @return (Closure(): (AuthenticationEvidence|null))|null
+     */
+    private function prepare(
+        array $body,
+        IdentityInterface $identity,
+        AuthSession $session,
+        #[\SensitiveParameter]
+        ServerRequestInterface $request,
+    ): ?Closure {
+        if (!is_string($body['ceremony_id'] ?? null)) {
+            return null;
         }
 
         try {
             $ceremonyId = Uuid::fromString($body['ceremony_id']);
         } catch (\InvalidArgumentException) {
-            return $this->denied();
+            return null;
         }
 
         $credential = $body['credential'] ?? null;
-
         if (is_array($credential)) {
             try {
                 $credential = json_encode(
@@ -59,12 +68,12 @@ final readonly class WebAuthnReauthenticationHandler implements
                     JSON_THROW_ON_ERROR,
                 );
             } catch (\JsonException) {
-                return $this->denied();
+                return null;
             }
         }
 
         if (!is_string($credential)) {
-            return $this->denied();
+            return null;
         }
 
         $attempt = $this->webauthn->validateAuthentication(
@@ -79,36 +88,11 @@ final readonly class WebAuthnReauthenticationHandler implements
             || !$attempt->bindingId->equals($session->uuid)
             || !$attempt->subjectId->equals($identity->uuid)
         ) {
-            return $this->denied();
+            return null;
         }
 
-        $response = $this->responses->createResponse(204);
-
-        if (!$this->webauthn->commitAuthentication($attempt)) {
-            return $this->denied();
-        }
-
-        $grant = $this->sessionIssuer->reauthenticate(
-            $session,
-            $identity,
-            $attempt->evidence,
-        );
-
-        if ($grant instanceof DeniedReasonInterface) {
-            return $this->denied();
-        }
-
-        return $this->publisher->publish(
-            $request,
-            $response,
-            $grant,
-        );
-    }
-
-    private function denied(): ResponseInterface
-    {
-        return $this->responses->createResponse(401)
-            ->withHeader('Cache-Control', 'no-store')
-            ->withHeader('Pragma', 'no-cache');
+        return fn (): ?AuthenticationEvidence => $this->webauthn->commitAuthentication($attempt)
+            ? $attempt->evidence
+            : null;
     }
 }
