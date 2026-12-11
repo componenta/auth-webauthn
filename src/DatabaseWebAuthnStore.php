@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
+use Componenta\Clock\UtcDateTimeCodec;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidFactoryInterface;
 use Componenta\Identity\UuidInterface;
@@ -16,7 +17,6 @@ use Webauthn\CredentialRecord;
 
 final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
 {
-    private const string DATE_FORMAT = 'Y-m-d H:i:s.u';
 
     public function __construct(
         private DatabaseInterface $database,
@@ -63,8 +63,8 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             'subject_uuid' => $subjectId?->toString(),
             'binding_uuid' => $bindingId?->toString(),
             'options_json' => $optionsJson,
-            'created_at' => $this->format($now),
-            'expires_at' => $this->format($expiresAt),
+            'created_at' => UtcDateTimeCodec::format($now),
+            'expires_at' => UtcDateTimeCodec::format($expiresAt),
             'used_at' => null,
         ])->run();
 
@@ -86,7 +86,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             $this->database->delete($this->ceremonyTable)
                 ->where('uuid', $uuid->toString())
                 ->where('type', $type->value)
-                ->where('created_at', $this->format($now))
+                ->where('created_at', UtcDateTimeCodec::format($now))
                 ->where('used_at', null)
                 ->run();
             throw $exception;
@@ -98,7 +98,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
         UuidInterface $ceremonyId,
         WebAuthnCeremonyType $type,
     ): ?WebAuthnCeremony {
-        $now = $this->format($this->now());
+        $now = UtcDateTimeCodec::format($this->now());
         $row = $this->database->select()->withDriver(
             $this->database->getDriver(DatabaseInterface::WRITE),
             $this->database->getPrefix(),
@@ -132,7 +132,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             return false;
         }
 
-        $now = $this->format($this->now());
+        $now = UtcDateTimeCodec::format($this->now());
 
         $affected = $this->database->update($this->ceremonyTable)
             ->where('uuid', $ceremonyId->toString())
@@ -163,7 +163,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             'subject_uuid' => $subjectId->toString(),
             'record_json' => $this->codec->encodeCredentialRecord($record),
             'counter' => $record->counter,
-            'created_at' => $this->format($this->now()),
+            'created_at' => UtcDateTimeCodec::format($this->now()),
             'last_used_at' => null,
         ])->run();
     }
@@ -291,7 +291,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             ->values([
                 'record_json' => $this->codec->encodeCredentialRecord($stored),
                 'counter' => $stored->counter,
-                'last_used_at' => $this->format($this->now()),
+                'last_used_at' => UtcDateTimeCodec::format($this->now()),
                 // A matched zero-counter update must also count as changed.
                 'revision' => new Fragment('revision + 1'),
             ])
@@ -325,7 +325,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
             );
         }
 
-        $now = $this->format($this->now());
+        $now = UtcDateTimeCodec::format($this->now());
         $rows = $this->database->select('uuid')->withDriver(
             $this->database->getDriver(DatabaseInterface::WRITE),
             $this->database->getPrefix(),
@@ -432,31 +432,10 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
         return $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
     }
 
-    private function format(DateTimeImmutable $date): string
-    {
-        return $date->setTimezone(new DateTimeZone('UTC'))
-            ->format(self::DATE_FORMAT);
-    }
-
     private function date(string $value): DateTimeImmutable
     {
-        $timezone = new DateTimeZone('UTC');
-
-        foreach (['!Y-m-d H:i:s.u', '!Y-m-d H:i:s'] as $format) {
-            $date = DateTimeImmutable::createFromFormat(
-                $format,
-                $value,
-                $timezone,
-            );
-
-            if ($date instanceof DateTimeImmutable && DateTimeImmutable::getLastErrors() === false) {
-                return $date;
-            }
-        }
-
-        throw new \UnexpectedValueException(
-            'Persisted WebAuthn timestamp is invalid.',
-        );
+        return UtcDateTimeCodec::parse($value)
+            ?? throw new \UnexpectedValueException('Persisted WebAuthn timestamp is invalid.');
     }
 
     /** @param array<array-key, mixed> $row */
