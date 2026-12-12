@@ -7,6 +7,8 @@ namespace Componenta\Auth\WebAuthn;
 use Componenta\Clock\UtcDateTimeCodec;
 use Componenta\Database\BatchDelete;
 use Componenta\Database\Row;
+use Componenta\Database\TableName;
+use Componenta\Database\WriterSelect;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidFactoryInterface;
 use Componenta\Identity\UuidInterface;
@@ -30,7 +32,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
         private string $credentialTable = 'auth_webauthn_credentials',
     ) {
         foreach ([$this->ceremonyTable, $this->credentialTable] as $table) {
-            if (preg_match('/\A[A-Za-z_][A-Za-z0-9_]*\z/D', $table) !== 1) {
+            if (!TableName::isSimple($table)) {
                 throw new \InvalidArgumentException(
                     'WebAuthn table name is invalid.',
                 );
@@ -102,10 +104,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
         WebAuthnCeremonyType $type,
     ): ?WebAuthnCeremony {
         $now = UtcDateTimeCodec::format($this->now());
-        $row = $this->database->select()->withDriver(
-            $this->database->getDriver(DatabaseInterface::WRITE),
-            $this->database->getPrefix(),
-        )
+        $row = WriterSelect::create($this->database)
             ->from($this->ceremonyTable)
             ->where('uuid', $ceremonyId->toString())
             ->where('type', $type->value)
@@ -202,10 +201,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
     #[\Override]
     public function allCredentials(UuidInterface $subjectId): array
     {
-        $rows = $this->database->select()->withDriver(
-            $this->database->getDriver(DatabaseInterface::WRITE),
-            $this->database->getPrefix(),
-        )
+        $rows = WriterSelect::create($this->database)
             ->from($this->credentialTable)
             ->where('subject_uuid', $subjectId->toString())
             ->orderBy('created_at', 'ASC')
@@ -385,10 +381,7 @@ final readonly class DatabaseWebAuthnStore implements WebAuthnStoreInterface
     /** @return array<array-key, mixed>|null */
     private function credentialRow(#[\SensitiveParameter] string $credentialId): ?array
     {
-        $row = $this->database->select()->withDriver(
-            $this->database->getDriver(DatabaseInterface::WRITE),
-            $this->database->getPrefix(),
-        )
+        $row = WriterSelect::create($this->database)
             ->from($this->credentialTable)
             ->where(
                 'credential_hash',

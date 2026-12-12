@@ -11,6 +11,7 @@ use Componenta\Auth\WebAuthn\WebAuthnCodec;
 use Componenta\Clock\FrozenClock;
 use Componenta\Identity\Uuid;
 use Componenta\Identity\UuidFactory;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Uid\Uuid as SymfonyUuid;
 use Webauthn\CredentialRecord;
@@ -18,6 +19,20 @@ use Webauthn\TrustPath\EmptyTrustPath;
 
 final class DatabaseWebAuthnStoreTest extends TestCase
 {
+    #[TestWith(['', 'credentials'])]
+    #[TestWith(['_ceremonies', 'tenant.credentials'])]
+    public function testRejectsInvalidNamesForEitherTable(string $ceremonies, string $credentials): void
+    {
+        self::requireSqlite();
+        $database = SqliteDatabaseFixture::create();
+        $clock = new FrozenClock('2030-01-01T00:00:00Z', 'UTC');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('WebAuthn table name is invalid.');
+
+        new DatabaseWebAuthnStore($database, $clock, new UuidFactory(), new WebAuthnCodec(), $ceremonies, $credentials);
+    }
+
     public function testCleanupBatchesUsedAndExpiredCeremoniesAndKeepsActiveCeremonies(): void
     {
         self::requireSqlite();
