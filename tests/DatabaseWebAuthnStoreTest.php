@@ -18,6 +18,29 @@ use Webauthn\TrustPath\EmptyTrustPath;
 
 final class DatabaseWebAuthnStoreTest extends TestCase
 {
+    public function testCleanupBatchesUsedAndExpiredCeremoniesAndKeepsActiveCeremonies(): void
+    {
+        self::requireSqlite();
+        $clock = new FrozenClock('2030-01-01T00:00:00+00:00', 'UTC');
+        $store = new DatabaseWebAuthnStore(
+            SqliteDatabaseFixture::create(),
+            $clock,
+            new UuidFactory(),
+            new WebAuthnCodec(),
+        );
+        $type = WebAuthnCeremonyType::Authentication;
+        $store->createCeremony($type, null, null, '{}', 30);
+        $used = $store->createCeremony($type, null, null, '{}', 300);
+        $active = $store->createCeremony($type, null, null, '{}', 300);
+        self::assertTrue($store->consumeCeremony($used->uuid, $type));
+        $clock->advance('+30 seconds');
+
+        self::assertSame(1, $store->cleanupCeremonies(limit: 1));
+        self::assertSame(1, $store->cleanupCeremonies(limit: 1));
+        self::assertSame(0, $store->cleanupCeremonies());
+        self::assertNotNull($store->findCeremony($active->uuid, $type));
+    }
+
     public function testCeremonyIsSingleUse(): void
     {
         self::requireSqlite();
