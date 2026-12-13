@@ -212,6 +212,7 @@ final class OptionsResponseBodyTest extends TestCase
         self::assertSame(json_decode($ceremony->optionsJson, true, flags: JSON_THROW_ON_ERROR), $body['options']);
         self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
         self::assertStringContainsString('no-store', $response->getHeaderLine('Cache-Control'));
+        self::assertSame('no-cache', $response->getHeaderLine('Pragma'));
         if ($operation === 'login') {
             self::assertSame($preAuth->requestToken->toString(), $response->getHeaderLine('X-Pre-Auth-Token'));
             self::assertStringContainsString($preAuth->credential->toString(), $response->getHeaderLine('Set-Cookie'));

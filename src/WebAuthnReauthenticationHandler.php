@@ -11,7 +11,6 @@ use Componenta\Auth\Session\AuthenticatedSessionIssuer;
 use Componenta\Auth\Session\Http\AuthSessionGrantPublisher;
 use Componenta\Auth\Session\Http\SessionReauthentication;
 use Componenta\Identity\IdentityInterface;
-use Componenta\Identity\Uuid;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -20,6 +19,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 final readonly class WebAuthnReauthenticationHandler implements
     RequestHandlerInterface
 {
+    use ParsesWebAuthnCredential;
+
     private SessionReauthentication $reauthentication;
 
     public function __construct(
@@ -50,31 +51,11 @@ final readonly class WebAuthnReauthenticationHandler implements
         #[\SensitiveParameter]
         ServerRequestInterface $request,
     ): ?Closure {
-        if (!is_string($body['ceremony_id'] ?? null)) {
+        $payload = self::parseCredential($body);
+        if ($payload === null) {
             return null;
         }
-
-        try {
-            $ceremonyId = Uuid::fromString($body['ceremony_id']);
-        } catch (\InvalidArgumentException) {
-            return null;
-        }
-
-        $credential = $body['credential'] ?? null;
-        if (is_array($credential)) {
-            try {
-                $credential = json_encode(
-                    $credential,
-                    JSON_THROW_ON_ERROR,
-                );
-            } catch (\JsonException) {
-                return null;
-            }
-        }
-
-        if (!is_string($credential)) {
-            return null;
-        }
+        [$ceremonyId, $credential] = $payload;
 
         $attempt = $this->webauthn->validateAuthentication(
             $ceremonyId,

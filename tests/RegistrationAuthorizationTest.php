@@ -63,6 +63,73 @@ final class RegistrationAuthorizationTest extends TestCase
         $store->expects(self::never())->method('findCeremony');
         $store->expects(self::never())->method('consumeCeremony');
         $store->expects(self::never())->method('insertCredential');
+        [$request, $factorManagement] = $this->authorizedCompletion();
+        $request = $request->withParsedBody([
+            'ceremony_id' => (new UuidFactory())->generate()->toString(),
+            'credential' => '{}',
+        ]);
+
+        $failure = new \RuntimeException('Synthetic registration response failure.');
+        $responses = $this->createMock(\Psr\Http\Message\ResponseFactoryInterface::class);
+        $factory = $responses->expects(self::once())->method('createResponse')->with(204);
+        if ($stage === 'factory') {
+            $factory->willThrowException($failure);
+        } else {
+            $staged = $this->createStub(\Psr\Http\Message\ResponseInterface::class);
+            $staged->method('withHeader')->willReturnCallback(
+                static function (string $name, mixed $value) use ($stage, $staged, $failure): \Psr\Http\Message\ResponseInterface {
+                    if ($name === $stage) {
+                        throw $failure;
+                    }
+                    return $staged;
+                },
+            );
+            $factory->willReturn($staged);
+        }
+
+        try {
+            (new WebAuthnRegistrationCompleteHandler($this->service($store), $responses, $factorManagement))->handle($request);
+            self::fail('Response preparation failure must propagate before entering the ceremony.');
+        } catch (\RuntimeException $observed) {
+            if ($stage === 'factory') {
+                self::assertSame($failure, $observed);
+            } else {
+                self::assertInstanceOf(\Componenta\Auth\Http\Exception\TransportException::class, $observed);
+                self::assertSame('Could not apply authentication response headers.', $observed->getMessage());
+                self::assertNull($observed->getPrevious());
+            }
+        }
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function malformedCompletions(): iterable
+    {
+        $id = '018f6d5d-3f7a-7a9b-8c2f-123456789aac';
+
+        yield 'malformed UUID' => [['ceremony_id' => 'invalid', 'credential' => '{}']];
+        yield 'missing credential' => [['ceremony_id' => $id]];
+        yield 'invalid credential type' => [['ceremony_id' => $id, 'credential' => false]];
+        yield 'array cannot be encoded as JSON' => [['ceremony_id' => $id, 'credential' => ['id' => "\xff"]]];
+    }
+
+    /** @param array<string, mixed> $body */
+    #[DataProvider('malformedCompletions')]
+    public function testMalformedCompletionIsDeniedBeforeCeremonyLookup(array $body): void
+    {
+        [$request, $factorManagement] = $this->authorizedCompletion();
+        $store = $this->createMock(WebAuthnStoreInterface::class);
+        $store->expects(self::never())->method('findCeremony');
+        $handler = new WebAuthnRegistrationCompleteHandler($this->service($store), new Psr17Factory(), $factorManagement);
+
+        $response = $handler->handle($request->withParsedBody($body));
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('no-store', $response->getHeaderLine('Cache-Control'));
+    }
+
+    /** @return array{ServerRequest, \Componenta\Auth\Session\Http\FactorManagementGuard} */
+    private function authorizedCompletion(): array
+    {
         $request = $this->request('POST');
         $identity = $request->getAttribute(IdentityInterface::class);
         self::assertInstanceOf(IdentityInterface::class, $identity);
@@ -98,42 +165,9 @@ final class RegistrationAuthorizationTest extends TestCase
             ->withAttribute(\Componenta\Auth\Session\AuthSession::class, $session)
             ->withHeader('Origin', 'https://example.com')
             ->withHeader('Content-Type', 'application/x-www-form-urlencoded')
-            ->withHeader('X-CSRF-Token', (new \Componenta\Auth\Session\Http\Csrf\AuthSessionCsrfTokenManager($session, $key))->generate())
-            ->withParsedBody([
-                'ceremony_id' => (new UuidFactory())->generate()->toString(),
-                'credential' => '{}',
-            ]);
+            ->withHeader('X-CSRF-Token', (new \Componenta\Auth\Session\Http\Csrf\AuthSessionCsrfTokenManager($session, $key))->generate());
 
-        $failure = new \RuntimeException('Synthetic registration response failure.');
-        $responses = $this->createMock(\Psr\Http\Message\ResponseFactoryInterface::class);
-        $factory = $responses->expects(self::once())->method('createResponse')->with(204);
-        if ($stage === 'factory') {
-            $factory->willThrowException($failure);
-        } else {
-            $staged = $this->createStub(\Psr\Http\Message\ResponseInterface::class);
-            $staged->method('withHeader')->willReturnCallback(
-                static function (string $name, mixed $value) use ($stage, $staged, $failure): \Psr\Http\Message\ResponseInterface {
-                    if ($name === $stage) {
-                        throw $failure;
-                    }
-                    return $staged;
-                },
-            );
-            $factory->willReturn($staged);
-        }
-
-        try {
-            (new WebAuthnRegistrationCompleteHandler($this->service($store), $responses, $factorManagement))->handle($request);
-            self::fail('Response preparation failure must propagate before entering the ceremony.');
-        } catch (\RuntimeException $observed) {
-            if ($stage === 'factory') {
-                self::assertSame($failure, $observed);
-            } else {
-                self::assertInstanceOf(\Componenta\Auth\Http\Exception\TransportException::class, $observed);
-                self::assertSame('Could not apply authentication response headers.', $observed->getMessage());
-                self::assertNull($observed->getPrevious());
-            }
-        }
+        return [$request, $factorManagement];
     }
 
     private function service(WebAuthnStoreInterface $store): WebAuthnService

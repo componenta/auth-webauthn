@@ -13,7 +13,6 @@ use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
 use Componenta\Auth\Session\Http\SessionMetadataExtractorInterface;
 use Componenta\Identity\IdentityInterface;
 use Componenta\Identity\IdentityProviderInterface;
-use Componenta\Identity\Uuid;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -21,6 +20,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final readonly class WebAuthnLoginVerifyHandler implements RequestHandlerInterface
 {
+    use ParsesWebAuthnCredential;
+
     private BrowserLoginCompletion $login;
 
     public function __construct(
@@ -47,11 +48,11 @@ final readonly class WebAuthnLoginVerifyHandler implements RequestHandlerInterfa
         #[\SensitiveParameter]
         ServerRequestInterface $request,
     ): ResponseInterface {
-        [$ceremonyId, $credentialJson] = self::payload($request);
-
-        if ($ceremonyId === null || $credentialJson === null) {
+        $payload = self::parseCredential($request->getParsedBody());
+        if ($payload === null) {
             return $this->denied();
         }
+        [$ceremonyId, $credentialJson] = $payload;
 
         $preAuthentication = $this->preAuthentication->verify($request);
 
@@ -116,44 +117,5 @@ final readonly class WebAuthnLoginVerifyHandler implements RequestHandlerInterfa
         return $this->responses->createResponse(401)
             ->withHeader('Cache-Control', 'no-store')
             ->withHeader('Pragma', 'no-cache');
-    }
-
-    /**
-     * @return array{0: \Componenta\Identity\UuidInterface|null, 1: string|null}
-     */
-    private static function payload(
-        ServerRequestInterface $request,
-    ): array {
-        $body = $request->getParsedBody();
-
-        if (!is_array($body)) {
-            return [null, null];
-        }
-
-        $id = $body['ceremony_id'] ?? null;
-        $credential = $body['credential'] ?? null;
-
-        if (!is_string($id)) {
-            return [null, null];
-        }
-
-        try {
-            $uuid = Uuid::fromString($id);
-        } catch (\InvalidArgumentException) {
-            return [null, null];
-        }
-
-        if (is_array($credential)) {
-            try {
-                $credential = json_encode(
-                    $credential,
-                    JSON_THROW_ON_ERROR,
-                );
-            } catch (\JsonException) {
-                return [null, null];
-            }
-        }
-
-        return [$uuid, is_string($credential) ? $credential : null];
     }
 }

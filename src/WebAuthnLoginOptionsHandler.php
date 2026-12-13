@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
-use Componenta\Auth\Http\CredentialResponseHeaders;
-use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Auth\Session\Exception\PreAuthenticationLimitExceeded;
 use Componenta\Auth\Session\Http\PreAuthenticationGrantPublisher;
 use Componenta\Auth\Session\Http\PreAuthenticationLimitResponse;
@@ -17,6 +15,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final readonly class WebAuthnLoginOptionsHandler implements RequestHandlerInterface
 {
+    use WritesWebAuthnOptions;
+
     public function __construct(
         private WebAuthnService $webauthn,
         private PreAuthenticationManagerInterface $preAuthentication,
@@ -42,18 +42,8 @@ final readonly class WebAuthnLoginOptionsHandler implements RequestHandlerInterf
                 bindingId: $preAuth->transaction->uuid,
             );
 
-            JsonResponseBody::write($response, [
-                'ceremony_id' => $ceremony->uuid->toString(),
-                'options' => json_decode(
-                    $ceremony->optionsJson,
-                    true,
-                    64,
-                    JSON_THROW_ON_ERROR,
-                ),
-            ]);
-
             return $this->preAuthenticationPublisher->publish(
-                CredentialResponseHeaders::applyJson($response),
+                self::writeOptions($response, $ceremony),
                 $preAuth,
             );
         } catch (\Throwable $exception) {

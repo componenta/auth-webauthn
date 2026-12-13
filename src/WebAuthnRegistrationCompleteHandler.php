@@ -7,7 +7,6 @@ namespace Componenta\Auth\WebAuthn;
 use Componenta\Auth\Http\CredentialResponseHeaders;
 use Componenta\Auth\Session\Http\FactorManagementGuard;
 use Componenta\Identity\IdentityInterface;
-use Componenta\Identity\Uuid;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -16,6 +15,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 final readonly class WebAuthnRegistrationCompleteHandler implements
     RequestHandlerInterface
 {
+    use ParsesWebAuthnCredential;
+
     public function __construct(
         private WebAuthnService $webauthn,
         private ResponseFactoryInterface $responses,
@@ -36,36 +37,15 @@ final readonly class WebAuthnRegistrationCompleteHandler implements
         $identity = $request->getAttribute(IdentityInterface::class);
         $body = $request->getParsedBody();
 
-        if (
-            !$identity instanceof IdentityInterface
-            || !is_array($body)
-            || !is_string($body['ceremony_id'] ?? null)
-        ) {
+        if (!$identity instanceof IdentityInterface) {
             return $this->denied();
         }
 
-        try {
-            $ceremonyId = Uuid::fromString($body['ceremony_id']);
-        } catch (\InvalidArgumentException) {
+        $payload = self::parseCredential($body);
+        if ($payload === null) {
             return $this->denied();
         }
-
-        $credential = $body['credential'] ?? null;
-
-        if (is_array($credential)) {
-            try {
-                $credential = json_encode(
-                    $credential,
-                    JSON_THROW_ON_ERROR,
-                );
-            } catch (\JsonException) {
-                return $this->denied();
-            }
-        }
-
-        if (!is_string($credential)) {
-            return $this->denied();
-        }
+        [$ceremonyId, $credential] = $payload;
 
         // Prepare the successful response before consuming the ceremony or
         // registering a new credential.

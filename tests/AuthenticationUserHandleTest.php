@@ -304,6 +304,7 @@ final class AuthenticationUserHandleTest extends TestCase
         bool $includeHandle,
         bool $deferred,
         bool $retryAfterResponseFailure,
+        bool $arrayCredential,
     ): void {
         $identity = new readonly class($this->subject) implements IdentityInterface {
             public function __construct(public UuidInterface $uuid) {}
@@ -351,9 +352,10 @@ final class AuthenticationUserHandleTest extends TestCase
         $handler = new WebAuthnReauthenticationHandler($this->service, $issuer, $publisher, new Psr17Factory());
         $state = new CredentialTransportState();
         if ($deferred) $request = $request->withAttribute(CredentialTransportState::class, $state);
+        $credential = $this->assertion($ceremony, $includeHandle ? $this->subject->toString() : null);
         $request = $request->withParsedBody([
             'ceremony_id' => $ceremony->uuid->toString(),
-            'credential' => $this->assertion($ceremony, $includeHandle ? $this->subject->toString() : null),
+            'credential' => $arrayCredential ? json_decode($credential, true, flags: JSON_THROW_ON_ERROR) : $credential,
         ]);
 
         if ($retryAfterResponseFailure) {
@@ -465,14 +467,15 @@ final class AuthenticationUserHandleTest extends TestCase
         }
     }
 
-    /** @return iterable<string, array{bool, bool, bool}> */
+    /** @return iterable<string, array{bool, bool, bool, bool}> */
     public static function publication(): iterable
     {
-        yield 'null handle and direct publication' => [false, false, false];
-        yield 'null handle and deferred publication' => [false, true, false];
-        yield 'matching handle and direct publication' => [true, false, false];
-        yield 'matching handle and deferred publication' => [true, true, false];
-        yield 'same proof retried after response allocation failed' => [true, false, true];
+        yield 'null handle and direct publication' => [false, false, false, false];
+        yield 'null handle and deferred publication' => [false, true, false, false];
+        yield 'matching handle and direct publication' => [true, false, false, false];
+        yield 'matching handle and deferred publication' => [true, true, false, false];
+        yield 'same proof retried after response allocation failed' => [true, false, true, false];
+        yield 'credential submitted as an array' => [true, false, false, true];
     }
 
     /** @param array<string, mixed> $context */

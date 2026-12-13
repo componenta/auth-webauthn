@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
-use Componenta\Auth\Http\CredentialResponseHeaders;
-use Componenta\Auth\Http\JsonResponseBody;
 use Componenta\Auth\Session\Http\FactorManagementGuard;
 use Componenta\Identity\IdentityInterface;
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -16,6 +14,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 final readonly class WebAuthnRegistrationOptionsHandler implements
     RequestHandlerInterface
 {
+    use WritesWebAuthnOptions;
+
     public function __construct(
         private WebAuthnService $webauthn,
         private ResponseFactoryInterface $responses,
@@ -57,17 +57,7 @@ final readonly class WebAuthnRegistrationOptionsHandler implements
 
         try {
             $response = $this->responses->createResponse(200);
-            JsonResponseBody::write($response, [
-                'ceremony_id' => $ceremony->uuid->toString(),
-                'options' => json_decode(
-                    $ceremony->optionsJson,
-                    true,
-                    64,
-                    JSON_THROW_ON_ERROR,
-                ),
-            ]);
-
-            return CredentialResponseHeaders::applyJson($response);
+            return self::writeOptions($response, $ceremony);
         } catch (\Throwable $exception) {
             $this->webauthn->cancelCeremony($ceremony);
 
