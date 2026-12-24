@@ -1,6 +1,6 @@
 {
     "name": "componenta/auth-webauthn",
-    "description": "WebAuthn/passkey authentication and reauthentication for Componenta Auth 4",
+    "description": "WebAuthn/passkey authentication and reauthentication for Componenta Auth",
     "type": "library",
     "license": "MIT",
     "require": {
@@ -8,11 +8,12 @@
         "ext-json": "*",
         "ext-openssl": "*",
         "componenta/auth": "^5.0",
-        "componenta/auth-http": "^2.0.0",
-        "componenta/auth-session": "^2.0.0",
+        "componenta/auth-http": "^2.2",
+        "componenta/auth-session": "^2.1",
         "componenta/auth-session-http": "^4.0",
         "componenta/clock": "^2.1",
         "componenta/cycle-database": "^1.0",
+        "componenta/http": "^2.2",
         "componenta/identity": "^1.3",
         "cycle/database": "^2.24.0",
         "psr/clock": "^1.0",
@@ -29,7 +30,7 @@
     "require-dev": {
         "nyholm/psr7": "^1.8.2",
         "phpstan/phpstan": "^2.1",
-        "phpunit/phpunit": "^12.0"
+        "phpunit/phpunit": "^12.0 || ^13.4.7"
     },
     "autoload": {
         "psr-4": {
@@ -45,7 +46,8 @@
     "prefer-stable": true,
     "extra": {
         "branch-alias": {
-            "dev-main": "3.0.x-dev"
+            "dev-main": "4.0.x-dev",
+            "dev-dev": "4.0.x-dev"
         }
     },
     "config": {

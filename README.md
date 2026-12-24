@@ -1,7 +1,12 @@
 # Componenta Auth WebAuthn
 
 WebAuthn/passkey registration, authentication and reauthentication for
-Componenta Auth 4.
+Componenta Auth 5.
+
+Configure `WebAuthnConfig` with a lowercase RP hostname and exact HTTPS
+origins on that host or its subdomains. `Componenta\Http\Origin` validates
+each origin, lowercases the host and omits the default port 443.
+Non-default ports are preserved. Omit paths, including a trailing slash.
 
 Cryptographic ceremony validation is delegated to `web-auth/webauthn-lib`.
 Componenta owns only RP/origin configuration, short-lived one-time ceremonies,
@@ -60,9 +65,9 @@ compatible with the added column, so the schema can be upgraded first.
 ## Requirements
 
 PHP 8.4 or newer and the coordinated Componenta Auth 4 dependencies:
-`componenta/auth ^4.0.0`, `componenta/auth-session ^2.0.0` and
+`componenta/auth ^5.0`, `componenta/auth-session ^2.1` and
 `componenta/auth-session-http ^4.0`. The browser transport uses
-`componenta/http-csrf-middleware ^4.0.0`. Unsafe CSRF-protected requests require
+`componenta/http-csrf-middleware ^4.0.2`. Unsafe CSRF-protected requests require
 valid Origin/Referer evidence and an admitted CSRF token.
 
 Upgrade these packages together. Session issuance uses the shared Componenta

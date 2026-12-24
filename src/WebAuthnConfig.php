@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Componenta\Auth\WebAuthn;
 
+use Componenta\Http\Origin;
+
 final readonly class WebAuthnConfig
 {
     /** @var list<string> */
@@ -23,6 +25,7 @@ final readonly class WebAuthnConfig
             $this->rpId === ''
             || strlen($this->rpId) > 253
             || preg_match('/\A[a-z0-9.-]+\z/D', $this->rpId) !== 1
+            || Origin::fromComponents('https', $this->rpId) === null
         ) {
             throw new \InvalidArgumentException('WebAuthn RP ID is invalid.');
         }
@@ -41,39 +44,26 @@ final readonly class WebAuthnConfig
             );
         }
 
-        $rpId = strtolower($this->rpId);
         $origins = [];
 
         foreach ($allowedOrigins as $origin) {
-            $parsed = parse_url($origin);
-
-            if (
-                !is_array($parsed)
-                || strtolower((string) ($parsed['scheme'] ?? '')) !== 'https'
-                || !is_string($parsed['host'] ?? null)
-                || ($parsed['path'] ?? '') !== ''
-                || isset($parsed['query'])
-                || isset($parsed['fragment'])
-                || isset($parsed['user'])
-                || isset($parsed['pass'])
-            ) {
+            $parsed = Origin::fromSerialized($origin);
+            if ($parsed === null || $parsed->scheme() !== 'https') {
                 throw new \InvalidArgumentException(
                     'WebAuthn allowed origin must be an exact HTTPS origin.',
                 );
             }
 
-            $origins[] = $origin;
-
-            $host = strtolower($parsed['host']);
-
+            $host = parse_url((string) $parsed, PHP_URL_HOST);
             if (
-                $host !== $rpId
-                && !str_ends_with($host, '.' . $rpId)
+                !is_string($host)
+                || ($host !== $this->rpId && !str_ends_with($host, '.' . $this->rpId))
             ) {
                 throw new \InvalidArgumentException(
                     'WebAuthn allowed origin must belong to the RP ID.',
                 );
             }
+            $origins[] = (string) $parsed;
         }
 
         if (

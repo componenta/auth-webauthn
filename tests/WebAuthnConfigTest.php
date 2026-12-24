@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Componenta\Auth\WebAuthn\Tests;
 
 use Componenta\Auth\WebAuthn\WebAuthnConfig;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class WebAuthnConfigTest extends TestCase
@@ -32,6 +33,37 @@ final class WebAuthnConfigTest extends TestCase
             rpName: 'Example',
             allowedOrigins: ['https://example.com/login'],
         );
+    }
+
+    public function testStoresCanonicalHttpsOriginsAndKeepsNonDefaultPorts(): void
+    {
+        $config = new WebAuthnConfig('example.com', 'Example', [
+            'HTTPS://EXAMPLE.COM:443',
+            'https://Admin.Example.Com:8443',
+        ]);
+
+        self::assertSame(['https://example.com', 'https://admin.example.com:8443'], $config->allowedOrigins);
+    }
+
+    #[TestWith(['https://example.com:'])]
+    #[TestWith(['https://example.com:0'])]
+    #[TestWith(['https://admin..example.com'])]
+    #[TestWith(['http://example.com'])]
+    #[TestWith(['null'])]
+    public function testRejectsInvalidHttpsOrigins(string $origin): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('WebAuthn allowed origin must be an exact HTTPS origin.');
+
+        new WebAuthnConfig('example.com', 'Example', [$origin]);
+    }
+
+    public function testRejectsInvalidRpHostDuringConfiguration(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('WebAuthn RP ID is invalid.');
+
+        new WebAuthnConfig('example..com', 'Example', ['https://example..com']);
     }
 
     public function testRejectsOriginOutsideRpId(): void
